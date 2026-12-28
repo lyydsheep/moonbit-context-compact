@@ -1,2 +1,94 @@
 # moonbit-context-compact
-Model-callable context compaction toolkit for agents, in MoonBit: strategy engine, compress tool protocol with guardrails, and compaction quality evaluation.
+
+**模型可调用的上下文压缩工具包（MoonBit）**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+> **参赛信息**：MoonBit 线上开源黑客松 2026-2027 十二月赛 · 个人参赛
+
+---
+
+## 背景与动机
+
+在长程任务中，AI Agent 的上下文窗口会因多轮对话、工具输出与中间探索过程迅速膨胀。当前主流 Agent 框架（如 Claude Code、Pi-Agent、LangGraph、Aider、Gemini CLI 等）的上下文压缩机制几乎全部依赖**固定 token 水位线触发**，模型本身对压缩过程没有决定权。
+
+已有研究与实践表明：
+
+1. **单纯放权给模型不可靠**：未经专门训练的模型在自主决定“何时压缩”时表现较差，容易过早丢失关键信息或拖延至窗口溢出；更有效的形态是 **「系统护栏（Guardrails）+ 模型决定保留什么」**。
+2. **纯摘要式压缩存在系统性缺陷**：将历史上下文一股脑交给 LLM 生成自由文本摘要时，约束条件、边界规则、精确标识符（文件路径、符号名、命令参数等）会被系统性稀释或丢失。
+3. **压缩逻辑缺乏确定性与可观测性**：现有实现多与特定 Agent 运行时强耦合，难以独立测试、复现或量化评估压缩前后的信息保真度。
+
+`moonbit-context-compact` 旨在用 MoonBit 构建一套**确定性、可测试、可复用**的上下文压缩工具包，探索「系统护栏兜底 + 模型声明式保留 + 结构化压缩与质量评估」的工程实践。
+
+---
+
+## 核心目标（三件套）
+
+### 1. 压缩策略引擎（MoonBit 核心库）
+
+提供与具体 Agent 框架解耦的纯函数 / 确定性上下文变换引擎，支持组合式策略编排：
+
+- **Observation Masking**：对陈旧或冗余的工具观察结果进行按策略遮蔽（masking），保留必要骨架以降低噪音。
+- **工具结果清理 / 卸载（Pruning & Offloading）**：自动识别大体积 tool output，将其卸载为可追溯引用或轻量摘要，避免原始输出占满上下文。
+- **结构化摘要模板**：围绕 `Goal` / `Constraints` / `Progress` 三段式结构生成受控摘要，替代不可控的自由文本压缩。
+- **约束置顶（Constraint Pinning）**：将显式约束与关键规则 pin 住，绕过摘要过程直接保留，从机制上防止摘要导致规则丢失。
+- **工程特性**：确定性（deterministic）、可单元测试、可复现（reproducible）。
+
+### 2. 模型可调用的 `compress` 工具协议与参考实现
+
+设计面向模型的声明式压缩工具协议（tool schema + 执行器参考实现），让模型参与决定“保留什么、折叠什么”，同时由系统护栏保证安全性与稳定性：
+
+- **工具原语**：
+  - `compress_checkpoint`：在阶段性里程碑处提交压缩检查点，显式声明保留项、当前目标与阶段进展。
+  - `fold_branch`：将已完成的探索分支或排错子过程折叠为精简结论，保留主干上下文。
+- **系统护栏（System Guardrails）**：
+  - **水位线兜底**：当上下文达到硬阈值且模型未主动触发时，由系统自动接管执行兜底压缩。
+  - **最小压缩间隔**：限制高频无效压缩，避免刚压缩完再次触发造成信息连续衰减。
+  - **压缩后约束重注入（Constraint Re-injection）**：在每次压缩完成后自动校验并重注入已 pin 的核心约束与规则。
+
+### 3. 压缩质量评估工具
+
+提供可量化的离线评估器，用于验证不同压缩策略与护栏配置的效果：
+
+- **输入**：原始 Agent 轨迹（trajectory）与压缩后的上下文结果。
+- **核心指标**：
+  - 目标（Goal）保留率
+  - 约束（Constraints）保留率
+  - 关键标识符（Identifiers，如路径、变量名、错误码等）保留率
+  - 过程规则（Procedural Rules）保留率
+  - Token 节省率与压缩比
+- **输出**：结构化评估报告（支持 Markdown / JSON 输出），便于跨策略回归对比。
+
+---
+
+## 技术方案
+
+| 维度 | 选型与说明 |
+| :--- | :--- |
+| **主要语言与目标** | MoonBit，面向 `native` 目标构建核心库与 CLI 工具 |
+| **数据与协议处理** | 使用 `core/json` 实现轨迹、工具协议、策略配置与评估报告的编解码 |
+| **摘要模型调用** | 通过 HTTP 调用 OpenAI 兼容接口（OpenAI-compatible API）执行结构化摘要 |
+| **测试与质量保障** | 使用 MoonBit 内置 `test`、快照测试（snapshot testing）与属性测试（property-based testing）验证压缩确定性、不变量与边界条件 |
+
+---
+
+## 项目里程碑（4 周计划）
+
+- **第 1 周：策略引擎与数据模型**
+  - 定义消息、工具调用、约束 Pin、轨迹与上下文快照的数据模型。
+  - 实现核心压缩策略引擎（observation masking、工具结果清理/卸载、结构化摘要模板、约束 pin 机制）及单元测试 / 属性测试。
+- **第 2 周：`compress` 工具协议与参考实现**
+  - 设计并实现 `compress_checkpoint` 与 `fold_branch` 工具协议（JSON Schema 与调度器）。
+  - 实现系统护栏（水位线兜底、最小压缩间隔、压缩后约束重注入）及 OpenAI 兼容 HTTP 摘要适配器。
+- **第 3 周：评估工具与示例轨迹**
+  - 实现压缩质量评估器，覆盖目标、约束、标识符、过程规则保留率与 token 节省统计。
+  - 构建典型多轮 Agent 示例轨迹数据集与基准测试，输出对比报告。
+- **第 4 周：文档、示例与验收材料**
+  - 完善架构说明、API 与 CLI 使用文档、端到端示例。
+  - 整理评估报告、演示材料与黑客松验收提交内容。
+
+---
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE) 开源。
