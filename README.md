@@ -5,6 +5,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > **参赛信息**：MoonBit 线上开源黑客松 2026-2027 十二月赛 · 个人参赛
+>
+> **项目上下文与进度**：详见 [CONTEXT.md](CONTEXT.md)（调研结论、技术约束、当前进度与开发约定）
 
 ---
 
