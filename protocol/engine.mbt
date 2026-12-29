@@ -557,9 +557,29 @@ pub fn[E : @token.TokenEstimator, S : @strategy.Summarizer] ContextEngine::enfor
         self.pins.active_constraints(),
         self.latest_summary(),
       )
-      self.ops.push(Checkpoint(up_to_turn=cutoff, summary~))
-      self.last_compact_turn = cur
+      // Dry-run check: only commit L3 checkpoint if it strictly shrinks tokens.
+      let candidate_op : @model.CompactOp = Checkpoint(
+        up_to_turn=cutoff,
+        summary~,
+      )
+      self.ops.push(candidate_op)
       let after_l3 = self.peek_context(estimator)
+      if after_l3.estimated_tokens >= before_l3.estimated_tokens {
+        let _ = self.ops.pop()
+        let ev : @model.CompactEvent = {
+          turn_id: cur,
+          zone: Red,
+          action: "guardrail_floor_reached",
+          tokens_before: before_l3.estimated_tokens,
+          tokens_after: before_l3.estimated_tokens,
+          llm_call_used: summarizer_uses_llm,
+          detail: "Skipped L3 checkpoint (summary would not shrink remaining context)",
+        }
+        self.events.push(ev)
+        emitted.push(ev)
+        return emitted
+      }
+      self.last_compact_turn = cur
       let ev : @model.CompactEvent = {
         turn_id: cur,
         zone: Red,

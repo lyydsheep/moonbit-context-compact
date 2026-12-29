@@ -89,6 +89,14 @@ pub(all) struct EngineMetrics {
   artifact_count : Int32
 }
 
+pub struct ServeSession {
+  mut engine : ContextEngine
+  estimator : @token.HeuristicEstimator
+  summarizer : @strategy.RuleBasedSummarizer
+}
+pub fn ServeSession::handle_json_line(Self, String) -> String
+pub fn ServeSession::new() -> Self
+
 #derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct ToolDefinition {
   name : String
