@@ -1,0 +1,32 @@
+// Generated file, DON'T EDIT IT
+package "lyydsheep/context_compact/token"
+
+import {
+  "lyydsheep/context_compact/model",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn[E : TokenEstimator] estimate_turn(E, @model.Turn, overhead? : Int32) -> Int32
+
+pub fn[E : TokenEstimator] estimate_view_message(E, @model.ViewMessage, overhead? : Int32) -> Int32
+
+pub fn[E : TokenEstimator] estimate_view_messages(E, Array[@model.ViewMessage], overhead? : Int32) -> Int32
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct HeuristicEstimator {
+  message_overhead : Int32
+}
+pub fn HeuristicEstimator::default() -> Self
+pub fn HeuristicEstimator::estimate_text(Self, String) -> Int32
+pub impl TokenEstimator for HeuristicEstimator
+
+// Type aliases
+
+// Traits
+pub(open) trait TokenEstimator {
+  fn estimate_text(Self, String) -> Int32
+}
