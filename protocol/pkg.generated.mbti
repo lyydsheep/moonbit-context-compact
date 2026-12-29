@@ -1,0 +1,53 @@
+// Generated file, DON'T EDIT IT
+package "lyydsheep/context_compact/protocol"
+
+import {
+  "lyydsheep/context_compact/model",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn compact_tool_definitions() -> Array[ToolDefinition]
+
+pub fn compact_tool_schemas_json() -> @json.Json
+
+pub fn is_compact_tool(String) -> Bool
+
+pub fn parse_compact_tool_call(@model.ToolCall) -> Result[CompactToolRequest, String]
+
+pub let tool_compress_checkpoint : String
+
+pub let tool_fold_branch : String
+
+pub let tool_read_offloaded : String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum CompactToolRequest {
+  FoldBranchReq(from_turn~ : Int32, to_turn~ : Int32, conclusion~ : String, keep_refs~ : Array[String])
+  CompressCheckpointReq(goal~ : String, verified_facts~ : Array[String], open_hypotheses~ : Array[String], next_step~ : String)
+  ReadOffloadedReq(ref_id~ : String, offset~ : Int32, limit~ : Int32)
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct ToolDefinition {
+  name : String
+  description : String
+  parameters : @json.Json
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ToolExecutionOutcome {
+  ok : Bool
+  status : String
+  message : String
+  tokens_saved : Int32
+  content : String?
+}
+
+// Type aliases
+
+// Traits
