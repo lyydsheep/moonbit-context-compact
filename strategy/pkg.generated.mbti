@@ -9,9 +9,13 @@ import {
 }
 
 // Values
+pub fn classify_zone(Int32, Int32, soft_ratio_pct? : Int32, hard_ratio_pct? : Int32) -> @model.BudgetZone
+
 pub fn count_lines(String) -> Int32
 
 pub fn extract_artifact_ledger(Array[@model.Turn]) -> @model.ArtifactLedger
+
+pub fn extract_identifiers(String, limit? : Int32) -> Array[String]
 
 pub fn make_offload_preview(String, preview_chars? : Int32) -> String
 
@@ -20,6 +24,14 @@ pub fn make_ref_id(Int32, String) -> String
 pub fn plan_l1_ops(Array[@model.Turn], Array[@model.CompactOp], OffloadStore, Int32, L1Config, aggressive? : Bool) -> L1PlanResult
 
 pub fn prefix_hash(Array[String]) -> String
+
+pub fn[E : @token.TokenEstimator] project_context_view(String, Array[@model.Turn], PinRegistry, Array[@model.CompactOp], E, ProjectConfig) -> @model.ContextView
+
+pub fn render_structured_summary(@model.StructuredSummary) -> String
+
+pub fn[E : @token.TokenEstimator] run_free_summary(String, Array[@model.Turn], E, Int32, hard_ratio_pct? : Int32, keep_recent_turns? : Int32) -> @model.ContextView
+
+pub fn[E : @token.TokenEstimator] run_sliding_window(String, Array[@model.Turn], E, Int32) -> @model.ContextView
 
 // Errors
 
@@ -71,6 +83,28 @@ pub(all) struct PinSelection {
   rendered : String
 }
 
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ProjectConfig {
+  max_tokens : Int32
+  soft_ratio_pct : Int32
+  hard_ratio_pct : Int32
+  pin_budget_ratio_pct : Int32
+}
+pub fn ProjectConfig::default(max_tokens? : Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RuleBasedSummarizer {
+  max_facts : Int32
+  max_hypotheses : Int32
+  max_identifiers : Int32
+}
+pub fn RuleBasedSummarizer::default() -> Self
+pub fn RuleBasedSummarizer::summarize(Self, Array[@model.Turn], Array[@model.Constraint], @model.StructuredSummary?) -> @model.StructuredSummary
+pub impl Summarizer for RuleBasedSummarizer
+
 // Type aliases
 
 // Traits
+pub(open) trait Summarizer {
+  fn summarize(Self, Array[@model.Turn], Array[@model.Constraint], @model.StructuredSummary?) -> @model.StructuredSummary
+}

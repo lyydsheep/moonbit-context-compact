@@ -101,9 +101,13 @@
 
 ### 5.1 仓库进度
 
-- 仓库已创建，`README.md`（项目提案）、`LICENSE`（MIT）与 `CONTEXT.md` 已提交。
-- **架构与详细实现方案已完成定稿**：详见 [docs/DESIGN.md](docs/DESIGN.md)（包含 Event-Sourced 视图投影、L0–L3 渐进策略、绿/黄/红三段水位护栏、外部 Harness 3-Hook 接入、4 条 QuickCheck 不变量与包结构规划）。
-- **下一步**：安装并锁定本机 MoonBit 工具链，初始化工程骨架并按第 1 周节奏开始编码。
+- **第 1 周核心策略引擎已全部完成并跑通 native 测试（18/18 passed, 0 warnings）**：
+  - 工程骨架与锁定工具链（`moon 0.1.20261218` / `moonc v1.0.0-rc3`）
+  - `model/`：核心数据模型（Turn、支持 `supersede/unpin` 的 Constraint、ArtifactLedger、CompactOp、GroundTruth/Probe）与 JSON 编解码
+  - `token/`：可插拔 `TokenEstimator` 与确定性中英/代码混合估算器（含 QuickCheck）
+  - `strategy/`：L0 约束置顶/覆写与确定性 ArtifactLedger 自动提取、L1 无损卸载与批处理 Observation Masking（含 `debug_inspect` 快照与 QuickCheck 无损回读）、L3 离线结构化摘要（分离 `verified_facts` / `open_hypotheses`）、确定性 `ContextView` 投影器、以及 `sliding_window` / `free_summary` 对照基线
+- **设计基线**：详见 [docs/DESIGN.md](docs/DESIGN.md)（含三层权威评测体系与架构设计）。
+- **下一步**：推进第 2 周 `protocol/`（模型工具协议与三段水位护栏状态机）、QuickCheck 全链路不变量与 `cmd/compact` CLI，同时通过 PR 合入 `main` 准备提交正式报名。
 
 ### 5.2 赛事官网核对要点与后续流程
 
