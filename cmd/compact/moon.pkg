@@ -1,0 +1,5 @@
+import {
+  "lyydsheep/context_compact" @lib,
+}
+
+pkgtype(kind: "executable")
