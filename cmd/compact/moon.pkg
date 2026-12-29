@@ -1,5 +1,13 @@
 import {
   "lyydsheep/context_compact" @lib,
+  "lyydsheep/context_compact/model",
+  "lyydsheep/context_compact/token",
+  "lyydsheep/context_compact/strategy",
+  "lyydsheep/context_compact/protocol",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
 }
 
 pkgtype(kind: "executable")
