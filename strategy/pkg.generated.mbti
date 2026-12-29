@@ -1,0 +1,41 @@
+// Generated file, DON'T EDIT IT
+package "lyydsheep/context_compact/strategy"
+
+import {
+  "lyydsheep/context_compact/model",
+  "lyydsheep/context_compact/token",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn extract_artifact_ledger(Array[@model.Turn]) -> @model.ArtifactLedger
+
+pub fn prefix_hash(Array[String]) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PinRegistry {
+  constraints : Array[@model.Constraint]
+}
+pub fn PinRegistry::active_constraints(Self) -> Array[@model.Constraint]
+pub fn PinRegistry::add(Self, @model.Constraint) -> Self
+pub fn PinRegistry::new(initial? : Array[@model.Constraint]) -> Self
+pub fn[E : @token.TokenEstimator] PinRegistry::select_for_context(Self, E, Int32) -> PinSelection
+pub fn PinRegistry::supersede(Self, String, @model.Constraint) -> Self
+pub fn PinRegistry::unpin(Self, String) -> Self
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PinSelection {
+  included : Array[@model.Constraint]
+  overflowed : Array[@model.Constraint]
+  inactive : Array[@model.Constraint]
+  estimated_tokens : Int32
+  rendered : String
+}
+
+// Type aliases
+
+// Traits
