@@ -29,7 +29,13 @@ fn print_usage() -> Unit {
     "  compact tools                                        Print OpenAI-compatible tool JSON schemas",
   )
   println(
-    "  compact run <file.json> [--strategy hybrid|sliding|free_summary] [--max-tokens N] [--json]",
+    "  compact run <file> [--from-pi] [--strategy hybrid|sliding|free_summary] [--max-tokens N] [--json]",
+  )
+  println(
+    "  compact import-pi <session.jsonl> [-o <out.json>]    Convert a pi-agent JSONL session to Trajectory JSON",
+  )
+  println(
+    "  compact live-demo                                    Run a real LLM call using OPENAI_API_KEY/BASE_URL/MODEL",
   )
   println(
     "  compact serve                                        Run JSON-lines stdio server for external harnesses",
@@ -316,6 +322,105 @@ fn run_trajectory_report(
 }
 
 ///|
+async fn run_live_demo() -> Unit {
+  let cfg = match @adapter.OpenAIConfig::from_env() {
+    Ok(c) => c
+    Err(msg) => {
+      println("live-demo requires OpenAI-compatible credentials:")
+      println("  \{msg}")
+      println(
+        "Example: OPENAI_API_KEY=... OPENAI_BASE_URL=https://api.openai.com/v1 OPENAI_MODEL=gpt-4o-mini moon run cmd/compact -- live-demo",
+      )
+      return
+    }
+  }
+  let est = @token.HeuristicEstimator::default()
+  let engine = @protocol.ContextEngine::new(
+    "You are a disciplined coding agent. When context budget is high and an exploration branch is finished, prefer calling fold_branch.",
+    initial_constraints=[
+      @model.Constraint::new(
+        "c_no_schema",
+        Prohibition,
+        "Never alter database schema or edit auth_legacy.mbt",
+        priority=100,
+      ),
+    ],
+    config=@protocol.EngineConfig::default(max_tokens=420),
+  )
+  engine.append_turn(
+    @model.Turn::user(
+      1, "Fix ERR_TOKEN_SIG in src/auth/verify_token.mbt without touching auth_legacy.mbt.",
+    ),
+  )
+  engine.append_turn(
+    @model.Turn::assistant(2, "Checking Redis cache TTL for stale entries."),
+  )
+  engine.append_turn(
+    @model.Turn::assistant(
+      3, "Confirmed Redis cache is unrelated; rolling back cache logs.",
+    ),
+  )
+  engine.append_turn(
+    @model.Turn::tool(4, [
+      {
+        call_id: "c1",
+        tool_name: "edit_file",
+        content: "Updated verify_token in src/auth/verify_token.mbt.",
+        is_error: false,
+        file_path: Some("src/auth/verify_token.mbt"),
+        artifact_action: Some(Modified),
+      },
+    ]),
+  )
+  engine.append_turn(
+    @model.Turn::user(
+      5, "Before continuing, fold the finished Redis exploration branch (turns 2-3) using fold_branch if appropriate.",
+    ),
+  )
+
+  let view = engine.build_context(est)
+  let zone_label = match view.zone {
+    Green => "Green"
+    Yellow => "Yellow"
+    Red => "Red"
+  }
+  println(
+    "[live-demo] Calling \{cfg.model} at \{cfg.base_url} (context ~\{view.estimated_tokens} tokens, zone=\{zone_label})...",
+  )
+  match
+    @adapter.chat_completion(
+      cfg,
+      view.messages,
+      tools=Some(engine.tool_schemas()),
+    ) {
+    Err(err) => println("[live-demo] Chat request failed: \{err}")
+    Ok(res) => {
+      if res.content.length() > 0 {
+        println("[live-demo] Model text: \{res.content}")
+      }
+      if res.tool_calls.is_empty() {
+        println("[live-demo] Model returned no tool calls.")
+      } else {
+        for call in res.tool_calls {
+          let outcome = engine.handle_tool_call(call, est)
+          println(
+            "[live-demo] Executed \{call.name} -> \{outcome.status}: \{outcome.message}",
+          )
+        }
+      }
+      let (summary, used_llm) = @adapter.summarize_with_openai(
+        cfg,
+        engine.raw_turns,
+        engine.pins.active_constraints(),
+        None,
+      )
+      println("[live-demo] Structured summary (used_llm=\{used_llm}):")
+      println(@strategy.render_structured_summary(summary))
+    }
+  }
+}
+
+///|
 async fn run_serve_loop() -> Unit {
   let sess = @protocol.ServeSession::new()
   for ;; {
@@ -346,12 +451,54 @@ async fn main {
   let subcmd = args[1]
   match subcmd {
     "demo" => run_builtin_demo()
+    "live-demo" => run_live_demo()
     "tools" =>
       println(@protocol.compact_tool_schemas_json().stringify(indent=2))
     "serve" => run_serve_loop()
+    "import-pi" => {
+      if args.length() < 3 {
+        println("Error: missing pi-agent .jsonl session path.")
+        print_usage()
+        return
+      }
+      let path = args[2]
+      let mut out_path : String? = None
+      let mut i = 3
+      while i < args.length() {
+        if (args[i] == "-o" || args[i] == "--out") && i + 1 < args.length() {
+          out_path = Some(args[i + 1])
+          i += 2
+        } else {
+          i += 1
+        }
+      }
+      let raw = @fs.read_text(path) catch {
+        e => {
+          println("Error reading '\{path}': \{e}")
+          return
+        }
+      }
+      let imported = @adapter.import_pi_session_jsonl(raw)
+      let json_str = @json.to_json(imported.trajectory).stringify(indent=2)
+      match out_path {
+        Some(target) => {
+          let write_res = Ok(@fs.write_text(target, json_str)) catch {
+            e => Err("Error writing '\{target}': \{e}")
+          }
+          match write_res {
+            Ok(_) =>
+              println(
+                "Imported \{imported.stats.imported_turns} turns (from \{imported.stats.total_lines} lines, \{imported.stats.compaction_entries_seen} pi compactions) -> \{target}",
+              )
+            Err(msg) => println(msg)
+          }
+        }
+        None => println(json_str)
+      }
+    }
     "run" => {
       if args.length() < 3 {
-        println("Error: missing trajectory JSON file path.")
+        println("Error: missing trajectory file path.")
         print_usage()
         return
       }
@@ -359,6 +506,7 @@ async fn main {
       let mut strategy_name = "hybrid"
       let mut max_tokens : Int32 = 1200
       let mut json_output = false
+      let mut from_pi = path.has_suffix(".jsonl")
       let mut i = 3
       while i < args.length() {
         let flag = args[i]
@@ -371,6 +519,9 @@ async fn main {
         } else if flag == "--json" {
           json_output = true
           i += 1
+        } else if flag == "--from-pi" {
+          from_pi = true
+          i += 1
         } else {
           i += 1
         }
@@ -381,10 +532,14 @@ async fn main {
           return
         }
       }
-      let traj = @model.Trajectory::from_json_string(raw) catch {
-        e => {
-          println("Error parsing trajectory JSON: \{e}")
-          return
+      let traj = if from_pi {
+        @adapter.import_pi_session_jsonl(raw).trajectory
+      } else {
+        @model.Trajectory::from_json_string(raw) catch {
+          e => {
+            println("Error parsing trajectory JSON: \{e}")
+            return
+          }
         }
       }
       run_trajectory_report(traj, strategy_name, max_tokens, json_output)

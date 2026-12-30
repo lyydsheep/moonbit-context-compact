@@ -4,6 +4,7 @@ import {
   "lyydsheep/context_compact/token",
   "lyydsheep/context_compact/strategy",
   "lyydsheep/context_compact/protocol",
+  "lyydsheep/context_compact/adapter",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/env",
