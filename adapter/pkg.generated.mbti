@@ -1,0 +1,53 @@
+// Generated file, DON'T EDIT IT
+package "lyydsheep/context_compact/adapter"
+
+import {
+  "lyydsheep/context_compact/model",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn build_chat_request_json(OpenAIConfig, Array[@model.ViewMessage], tools? : @json.Json?, json_mode? : Bool) -> @json.Json
+
+pub fn build_summary_prompt_messages(Array[@model.Turn], Array[@model.Constraint], @model.StructuredSummary?) -> Array[@model.ViewMessage]
+
+pub async fn chat_completion(OpenAIConfig, Array[@model.ViewMessage], tools? : @json.Json?, json_mode? : Bool) -> Result[ChatCompletionResult, String]
+
+pub fn parse_chat_response_json(@json.Json) -> Result[ChatCompletionResult, String]
+
+pub fn parse_structured_summary_or_fallback(String, Array[@model.Turn], Array[@model.Constraint], @model.StructuredSummary?) -> (@model.StructuredSummary, Bool)
+
+pub async fn summarize_with_openai(OpenAIConfig, Array[@model.Turn], Array[@model.Constraint], @model.StructuredSummary?) -> (@model.StructuredSummary, Bool)
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ChatCompletionResult {
+  content : String
+  tool_calls : Array[@model.ToolCall]
+  usage : ChatUsage?
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ChatUsage {
+  prompt_tokens : Int32
+  completion_tokens : Int32
+  total_tokens : Int32
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OpenAIConfig {
+  base_url : String
+  api_key : String
+  model : String
+  temperature : Double
+  max_tokens : Int32
+}
+pub fn OpenAIConfig::from_env() -> Result[Self, String]
+pub fn OpenAIConfig::new(String, base_url? : String, model? : String, temperature? : Double, max_tokens? : Int32) -> Self
+
+// Type aliases
+
+// Traits
