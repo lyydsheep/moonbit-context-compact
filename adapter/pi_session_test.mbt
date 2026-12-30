@@ -35,3 +35,18 @@ test "import_pi_session_jsonl parses pi-coding-agent v1.10 format and derives ar
     None => assert_true(false)
   }
 }
+
+///|
+test "import_pi_session_jsonl extracts system prompt from pi v1.10 sections object" {
+  let jsonl =
+    #|{"type":"session","version":3,"id":"sess_sec","timestamp":"2026-12-30T08:00:00Z","cwd":"/repo/app"}
+    #|{"type":"message","id":"m1","parentId":null,"timestamp":"2026-12-30T08:00:01Z","message":{"role":"system","content":"","sections":{"preamble":"You are pi coding assistant.","rules":"<rules>\n- Be concise\n</rules>","cwd":"<cwd>\n/repo/app\n</cwd>"}}}
+    #|{"type":"message","id":"m2","parentId":"m1","timestamp":"2026-12-30T08:00:02Z","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}
+    #|
+  let res = @adapter.import_pi_session_jsonl(jsonl)
+  assert_true(
+    res.trajectory.system_prompt.contains("You are pi coding assistant."),
+  )
+  assert_true(res.trajectory.system_prompt.contains("Be concise"))
+  assert_eq(res.stats.imported_turns, 1)
+}

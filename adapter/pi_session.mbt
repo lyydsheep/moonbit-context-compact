@@ -60,6 +60,32 @@ fn extract_text_blocks(val : Json?) -> String {
 }
 
 ///|
+fn extract_system_sections(val : Json?) -> String {
+  match val {
+    Some(Object(m)) => {
+      let buf = StringBuilder()
+      let mut first = true
+      let preferred_keys = ["preamble", "rules", "cwd"]
+      for key in preferred_keys {
+        match m.get(key) {
+          Some(String(s)) =>
+            if s.length() > 0 {
+              if !first {
+                buf.write_string("\n")
+              }
+              buf.write_string(s)
+              first = false
+            }
+          _ => ()
+        }
+      }
+      buf.to_string()
+    }
+    _ => ""
+  }
+}
+
+///|
 fn extract_assistant_tool_calls(val : Json?) -> Array[@model.ToolCall] {
   let out : Array[@model.ToolCall] = []
   match val {
@@ -171,6 +197,11 @@ pub fn import_pi_session_jsonl(
                 let txt = extract_text_blocks(msg.get("content"))
                 if txt.length() > 0 {
                   system_prompt = txt
+                } else {
+                  let sec_txt = extract_system_sections(msg.get("sections"))
+                  if sec_txt.length() > 0 {
+                    system_prompt = sec_txt
+                  }
                 }
               }
               "user" => {

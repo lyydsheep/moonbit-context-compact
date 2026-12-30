@@ -77,6 +77,13 @@ function extractText(content: unknown): string {
     .join("\n");
 }
 
+function getAssistantToolCallIds(msg: any): string[] {
+  if (!msg || msg.role !== "assistant" || !Array.isArray(msg.content)) return [];
+  return msg.content
+    .filter((b: any) => b?.type === "toolCall" && b?.id != null)
+    .map((b: any) => String(b.id));
+}
+
 function toMoonBitTurn(msg: any, id: number): Record<string, unknown> | null {
   if (!msg || typeof msg !== "object") return null;
   if (msg.role === "user") {
@@ -128,27 +135,56 @@ export default function contextCompactExtension(pi: any) {
   const bridge = new MoonBitCompactBridge(binary, ["serve"]);
   let initialized = false;
   let syncedMessageCount = 0;
+  let nextTurnId = 1;
   let pinSeq = 1;
+  const indexToTurnId = new Map<number, number>();
+  const activePins: Array<{ id: string; text: string }> = [];
+
+  async function initAndReplayPins() {
+    await bridge.call({ op: "init", system_prompt: "", max_tokens: maxTokens });
+    initialized = true;
+    syncedMessageCount = 0;
+    nextTurnId = 1;
+    indexToTurnId.clear();
+    for (const pin of activePins) {
+      await bridge.call({
+        op: "pin_constraint",
+        constraint: {
+          id: pin.id,
+          kind: "Prohibition",
+          priority: 100,
+          text: pin.text,
+          added_at_turn: 0,
+          status: "Active",
+        },
+      });
+    }
+  }
 
   async function ensureInit() {
     if (initialized) return;
-    await bridge.call({ op: "init", system_prompt: "", max_tokens: maxTokens });
-    initialized = true;
+    await initAndReplayPins();
   }
 
-  async function syncMessages(messages: any[]) {
-    await ensureInit();
+  async function syncMessages(messages: any[], forceReset = false) {
+    if (forceReset || !initialized || messages.length < syncedMessageCount) {
+      await initAndReplayPins();
+    }
     for (let i = syncedMessageCount; i < messages.length; i++) {
-      const turn = toMoonBitTurn(messages[i], i + 1);
+      const turnId = nextTurnId;
+      const turn = toMoonBitTurn(messages[i], turnId);
       if (turn) {
         await bridge.call({ op: "append_turn", turn });
+        indexToTurnId.set(i, turnId);
+        nextTurnId += 1;
       }
     }
     syncedMessageCount = messages.length;
   }
 
   // Hook 1: Pre-send context projection (`pi.on("context")`)
-  // Injects pinned constraints, deterministic ArtifactLedger, folded blocks, and Yellow budget hint.
+  // Injects pinned constraints, ArtifactLedger, checkpoints, folded summaries, and Yellow budget hint,
+  // while applying L1 offload masking and L2/L3 pruned-turn removal safely (preserving toolCall pairing).
   pi.on("context", async (event: { messages: any[] }) => {
     await syncMessages(event.messages);
     await bridge.call({ op: "enforce_guardrails" });
@@ -156,18 +192,95 @@ export default function contextCompactExtension(pi: any) {
     if (!resp.ok || !resp.view) return {};
 
     const overlayBlocks = resp.view.messages
-      .filter((m) => ["pinned", "artifact_ledger", "folded_branch", "budget_hint"].includes(m.section))
+      .filter((m) =>
+        ["pinned", "artifact_ledger", "checkpoint", "folded_branch", "budget_hint"].includes(m.section),
+      )
       .map((m) => m.content);
 
-    if (overlayBlocks.length === 0) return {};
+    const keptTurns = new Map<number, string>();
+    for (const m of resp.view.messages) {
+      if (m.section === "history" && typeof m.turn_id === "number") {
+        keptTurns.set(m.turn_id, m.content);
+      }
+    }
 
-    // Prepend deterministic state summary without destroying Pi's underlying session JSONL.
-    const stateNote = {
-      role: "user",
-      content: [{ type: "text", text: overlayBlocks.join("\n\n") }],
-      timestamp: Date.now(),
-    };
-    return { messages: [stateNote, ...event.messages] };
+    const keepFlags = event.messages.map((_, idx) => {
+      const tid = indexToTurnId.get(idx);
+      return tid === undefined || keptTurns.has(tid);
+    });
+
+    // Enforce API toolCall <-> toolResult pairing so folded ranges never create orphaned calls/results.
+    const droppedCallIds = new Set<string>();
+    const keptCallIds = new Set<string>();
+    for (let i = 0; i < event.messages.length; i++) {
+      const callIds = getAssistantToolCallIds(event.messages[i]);
+      for (const cid of callIds) {
+        if (keepFlags[i]) keptCallIds.add(cid);
+        else droppedCallIds.add(cid);
+      }
+    }
+    for (let i = 0; i < event.messages.length; i++) {
+      const msg = event.messages[i];
+      if (msg?.role === "toolResult" && msg.toolCallId != null) {
+        const cid = String(msg.toolCallId);
+        if (droppedCallIds.has(cid)) {
+          keepFlags[i] = false;
+        } else if (keptCallIds.has(cid) && !keepFlags[i]) {
+          // Parent assistant toolCall is kept, so retain paired toolResult as a compact placeholder.
+          keepFlags[i] = true;
+        }
+      }
+    }
+
+    let mutated = false;
+    const projected: any[] = [];
+    for (let i = 0; i < event.messages.length; i++) {
+      if (!keepFlags[i]) {
+        mutated = true;
+        continue;
+      }
+      const msg = event.messages[i];
+      const tid = indexToTurnId.get(i);
+      if (msg?.role === "toolResult" && tid !== undefined) {
+        const viewContent = keptTurns.get(tid);
+        if (
+          viewContent &&
+          (viewContent.includes(" offloaded:") || viewContent.includes("[observation masked:"))
+        ) {
+          projected.push({
+            ...msg,
+            content: [{ type: "text", text: viewContent }],
+          });
+          mutated = true;
+          continue;
+        }
+        if (!keptTurns.has(tid)) {
+          projected.push({
+            ...msg,
+            content: [{ type: "text", text: "[FOLDED tool result]" }],
+          });
+          mutated = true;
+          continue;
+        }
+      }
+      projected.push(msg);
+    }
+
+    if (overlayBlocks.length === 0 && !mutated) return {};
+
+    const outMessages =
+      overlayBlocks.length > 0
+        ? [
+            {
+              role: "user",
+              content: [{ type: "text", text: overlayBlocks.join("\n\n") }],
+              timestamp: Date.now(),
+            },
+            ...projected,
+          ]
+        : projected;
+
+    return { messages: outMessages };
   });
 
   // Hook 2: Register the 3 model-callable compaction tools (`pi.registerTool`)
@@ -250,9 +363,8 @@ export default function contextCompactExtension(pi: any) {
   // Hook 3: Intercept Pi's default compaction (`pi.on("session_before_compact")`)
   // Replaces free-text summary with Pinned Constraints + ArtifactLedger + Structured Summary.
   pi.on("session_before_compact", async (event: any) => {
-    await ensureInit();
     const toSummarize = event?.preparation?.messagesToSummarize ?? [];
-    await syncMessages(toSummarize);
+    await syncMessages(toSummarize, true);
     const resp = await bridge.call({ op: "before_compact" });
     if (!resp.ok || !resp.rendered) return {};
 
@@ -266,18 +378,30 @@ export default function contextCompactExtension(pi: any) {
     };
   });
 
+  // Keep engine state aligned after compaction or session switch/fork.
+  pi.on("session_compact", async () => {
+    initialized = false;
+    syncedMessageCount = 0;
+  });
+  pi.on("session_switch", async () => {
+    initialized = false;
+    syncedMessageCount = 0;
+  });
+
   // Optional convenience command: `/pin <constraint text>`
   if (typeof pi.registerCommand === "function") {
     pi.registerCommand("pin", {
       description: "Pin a standing constraint into the MoonBit compaction engine",
-      async handler(args: string) {
+      async handler(args: string, ctx?: any) {
         const text = (args || "").trim();
         if (!text) return;
+        const id = `pin_${pinSeq++}`;
+        activePins.push({ id, text });
         await ensureInit();
         await bridge.call({
           op: "pin_constraint",
           constraint: {
-            id: `pin_${pinSeq++}`,
+            id,
             kind: "Prohibition",
             priority: 100,
             text,
@@ -285,6 +409,7 @@ export default function contextCompactExtension(pi: any) {
             status: "Active",
           },
         });
+        ctx?.ui?.notify?.(`Pinned constraint: ${text}`, "info");
       },
     });
   }
