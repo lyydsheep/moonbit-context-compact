@@ -107,9 +107,10 @@
   - `token/`：可插拔 `TokenEstimator` 与确定性中英/代码混合估算器（含 QuickCheck）
   - `strategy/`：L0 约束置顶/覆写与确定性 ArtifactLedger 自动提取、L1 无损卸载与批处理 Observation Masking（含 `debug_inspect` 快照与 QuickCheck 无损回读）、L3 离线结构化摘要（分离 `verified_facts` / `open_hypotheses`）、确定性 `ContextView` 投影器、以及 `sliding_window` / `free_summary` 对照基线
   - `protocol/`：3 个模型工具 JSON Schema 导出与容错解析、`ContextEngine` 三段水位护栏状态机（含冷却防抖与 L3 防膨胀预演）、5 条全链路 QuickCheck 底线压测、以及 `ServeSession` JSON-lines 协议分发器
-  - `cmd/compact/` 与 `examples/`：可运行的 native CLI（`demo` / `tools` / `run` / `serve`）、最小原生 Agent 示例（`examples/mini_agent`）与示例排错轨迹（`examples/sample_debug_session.json`）
+  - `cmd/compact/` 与 `examples/`：可运行的 native CLI（`demo` / `live-demo` / `tools` / `run` / `import-pi` / `serve`）、最小原生 Agent 示例（`examples/mini_agent`）、`pi-agent` 3 钩子扩展胶水（`examples/pi_ext`）与示例排错轨迹（`examples/sample_debug_session.json`）
+  - `adapter/`（模块 A 已完成，32/32 passed, 0 warnings）：OpenAI 兼容原生 HTTPS 客户端与结构化摘要降级解析、`pi-agent v1.10` JSONL 会话导入器，并完成 Node ↔ MoonBit release 二进制的 `pi-agent` 3 钩子端到端真机桥接验证
 - **设计基线**：详见 [docs/DESIGN.md](docs/DESIGN.md)（含三层权威评测体系与架构设计）。
-- **下一步**：① 通过 PR 将分支合入 `main` 并提交飞书正式报名（已远超 10+ 有效 commits 门槛）；② 推进第 3 周 `eval/` 确定性评测器、6–8 条标注基准轨迹与 `pi-agent` 钩子示例。
+- **下一步**：将 `feat/faizili_real-adapters` 合并入 `main`，接着推进 **模块 B（`eval/` 确定性质量评测器与对比报告）**。
 
 ### 5.2 赛事官网核对要点与后续流程
 

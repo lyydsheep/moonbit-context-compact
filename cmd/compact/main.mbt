@@ -35,6 +35,9 @@ fn print_usage() -> Unit {
     "  compact import-pi <session.jsonl> [-o <out.json>]    Convert a pi-agent JSONL session to Trajectory JSON",
   )
   println(
+    "  compact live-demo                                    Run a real LLM call using OPENAI_API_KEY/BASE_URL/MODEL",
+  )
+  println(
     "  compact serve                                        Run JSON-lines stdio server for external harnesses",
   )
 }
@@ -319,6 +322,105 @@ fn run_trajectory_report(
 }
 
 ///|
+async fn run_live_demo() -> Unit {
+  let cfg = match @adapter.OpenAIConfig::from_env() {
+    Ok(c) => c
+    Err(msg) => {
+      println("live-demo requires OpenAI-compatible credentials:")
+      println("  \{msg}")
+      println(
+        "Example: OPENAI_API_KEY=... OPENAI_BASE_URL=https://api.openai.com/v1 OPENAI_MODEL=gpt-4o-mini moon run cmd/compact -- live-demo",
+      )
+      return
+    }
+  }
+  let est = @token.HeuristicEstimator::default()
+  let engine = @protocol.ContextEngine::new(
+    "You are a disciplined coding agent. When context budget is high and an exploration branch is finished, prefer calling fold_branch.",
+    initial_constraints=[
+      @model.Constraint::new(
+        "c_no_schema",
+        Prohibition,
+        "Never alter database schema or edit auth_legacy.mbt",
+        priority=100,
+      ),
+    ],
+    config=@protocol.EngineConfig::default(max_tokens=420),
+  )
+  engine.append_turn(
+    @model.Turn::user(
+      1, "Fix ERR_TOKEN_SIG in src/auth/verify_token.mbt without touching auth_legacy.mbt.",
+    ),
+  )
+  engine.append_turn(
+    @model.Turn::assistant(2, "Checking Redis cache TTL for stale entries."),
+  )
+  engine.append_turn(
+    @model.Turn::assistant(
+      3, "Confirmed Redis cache is unrelated; rolling back cache logs.",
+    ),
+  )
+  engine.append_turn(
+    @model.Turn::tool(4, [
+      {
+        call_id: "c1",
+        tool_name: "edit_file",
+        content: "Updated verify_token in src/auth/verify_token.mbt.",
+        is_error: false,
+        file_path: Some("src/auth/verify_token.mbt"),
+        artifact_action: Some(Modified),
+      },
+    ]),
+  )
+  engine.append_turn(
+    @model.Turn::user(
+      5, "Before continuing, fold the finished Redis exploration branch (turns 2-3) using fold_branch if appropriate.",
+    ),
+  )
+
+  let view = engine.build_context(est)
+  let zone_label = match view.zone {
+    Green => "Green"
+    Yellow => "Yellow"
+    Red => "Red"
+  }
+  println(
+    "[live-demo] Calling \{cfg.model} at \{cfg.base_url} (context ~\{view.estimated_tokens} tokens, zone=\{zone_label})...",
+  )
+  match
+    @adapter.chat_completion(
+      cfg,
+      view.messages,
+      tools=Some(engine.tool_schemas()),
+    ) {
+    Err(err) => println("[live-demo] Chat request failed: \{err}")
+    Ok(res) => {
+      if res.content.length() > 0 {
+        println("[live-demo] Model text: \{res.content}")
+      }
+      if res.tool_calls.is_empty() {
+        println("[live-demo] Model returned no tool calls.")
+      } else {
+        for call in res.tool_calls {
+          let outcome = engine.handle_tool_call(call, est)
+          println(
+            "[live-demo] Executed \{call.name} -> \{outcome.status}: \{outcome.message}",
+          )
+        }
+      }
+      let (summary, used_llm) = @adapter.summarize_with_openai(
+        cfg,
+        engine.raw_turns,
+        engine.pins.active_constraints(),
+        None,
+      )
+      println("[live-demo] Structured summary (used_llm=\{used_llm}):")
+      println(@strategy.render_structured_summary(summary))
+    }
+  }
+}
+
+///|
 async fn run_serve_loop() -> Unit {
   let sess = @protocol.ServeSession::new()
   for ;; {
@@ -349,6 +451,7 @@ async fn main {
   let subcmd = args[1]
   match subcmd {
     "demo" => run_builtin_demo()
+    "live-demo" => run_live_demo()
     "tools" =>
       println(@protocol.compact_tool_schemas_json().stringify(indent=2))
     "serve" => run_serve_loop()
