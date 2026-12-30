@@ -97,25 +97,35 @@
 
 ---
 
-## 5. 当前进度（2026-12-28）
+## 5. 当前进度（2026-12-29）
 
 ### 5.1 仓库进度
 
-- 仓库已创建，`README.md`（项目提案）与 `LICENSE`（MIT）已提交。
-- **核心代码尚未开始开发**。
+- **第 1 周核心策略引擎 + 第 2 周工具协议、总控管家与 CLI 均已完成并跑通 native 测试（28/28 passed, 0 warnings）**：
+  - 工程骨架与锁定工具链（`moon 0.1.20261218` / `moonc v1.0.0-rc3`）
+  - `model/`：核心数据模型（Turn、支持 `supersede/unpin` 的 Constraint、ArtifactLedger、CompactOp、GroundTruth/Probe）与 JSON 编解码
+  - `token/`：可插拔 `TokenEstimator` 与确定性中英/代码混合估算器（含 QuickCheck）
+  - `strategy/`：L0 约束置顶/覆写与确定性 ArtifactLedger 自动提取、L1 无损卸载与批处理 Observation Masking（含 `debug_inspect` 快照与 QuickCheck 无损回读）、L3 离线结构化摘要（分离 `verified_facts` / `open_hypotheses`）、确定性 `ContextView` 投影器、以及 `sliding_window` / `free_summary` 对照基线
+  - `protocol/`：3 个模型工具 JSON Schema 导出与容错解析、`ContextEngine` 三段水位护栏状态机（含冷却防抖与 L3 防膨胀预演）、5 条全链路 QuickCheck 底线压测、以及 `ServeSession` JSON-lines 协议分发器
+  - `cmd/compact/` 与 `examples/`：可运行的 native CLI（`demo` / `tools` / `run` / `serve`）、最小原生 Agent 示例（`examples/mini_agent`）与示例排错轨迹（`examples/sample_debug_session.json`）
+- **设计基线**：详见 [docs/DESIGN.md](docs/DESIGN.md)（含三层权威评测体系与架构设计）。
+- **下一步**：① 通过 PR 将分支合入 `main` 并提交飞书正式报名（已远超 10+ 有效 commits 门槛）；② 推进第 3 周 `eval/` 确定性评测器、6–8 条标注基准轨迹与 `pi-agent` 钩子示例。
 
-### 5.2 赛事报名与后续流程
+### 5.2 赛事官网核对要点与后续流程
 
+- **赛程窗口**：十二月赛属于 **第二赛季度（11 月–次年 1 月）** 与 **上半年度（8 月–次年 1 月）** 收官期；验收通过后可进入季度与半年度评选，多周期奖金可叠加，晋级季度决赛可获 MoonBit MVP 免笔试资格。
+- **过程留痕要求**：官网验收强调清晰边界、可靠测试、完整文档与真实可用性，并建议保留连续可追溯的 **commits、Issues、PR** 与更新记录。
+- **MoonBit365 Token 合规**：初审通过次日发放 300 元额度（有效期 3 个月），仅限本人用于本次参赛项目，平台会留存使用记录以核查滥用。
 - **飞书报名表**：已填写大部分，**待补材料**：
   - 身份证照片 / 身份证号
   - 项目申报书（Markdown，一页以内；**要求不使用 AI 编写**；提交前仓库需累计**不少于 10 个有效 commits**）
   - 银行卡信息
   - 学信网报告
   - 承诺书勾选
-- **执行顺序**：先在本地推进开发，攒够 **10+ 有效 commits** 后，再补齐材料提交正式报名。
+- **执行顺序**：先在本地推进第 1–2 周开发，自然攒够 **10+ 有效 commits** 后，再补齐材料提交正式报名。
 - **报名提交后待办**：
-  1. 使用报名所用的 GitHub 账号注册 **MoonBit365**，领取 **300 元 Token**（初审通过后次日发放）。
-  2. 加入赛事交流群，并将群昵称修改为 **`lyydsheep`**。
+  1. 使用报名所用的 GitHub 账号注册并登录 **MoonBit365**，领取 **300 元 Token**（初审通过后次日发放）。
+  2. 加入赛事交流群，并将群昵称修改为 **`lyydsheep`**（硬要求，否则影响奖金发放）。
 - **结项激励**：完成项目验收后发放 **500 元现金**。
 
 ---

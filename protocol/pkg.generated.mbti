@@ -1,0 +1,118 @@
+// Generated file, DON'T EDIT IT
+package "lyydsheep/context_compact/protocol"
+
+import {
+  "lyydsheep/context_compact/model",
+  "lyydsheep/context_compact/strategy",
+  "lyydsheep/context_compact/token",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn compact_tool_definitions() -> Array[ToolDefinition]
+
+pub fn compact_tool_schemas_json() -> @json.Json
+
+pub fn is_compact_tool(String) -> Bool
+
+pub fn parse_compact_tool_call(@model.ToolCall) -> Result[CompactToolRequest, String]
+
+pub let tool_compress_checkpoint : String
+
+pub let tool_fold_branch : String
+
+pub let tool_read_offloaded : String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum CompactToolRequest {
+  FoldBranchReq(from_turn~ : Int32, to_turn~ : Int32, conclusion~ : String, keep_refs~ : Array[String])
+  CompressCheckpointReq(goal~ : String, verified_facts~ : Array[String], open_hypotheses~ : Array[String], next_step~ : String)
+  ReadOffloadedReq(ref_id~ : String, offset~ : Int32, limit~ : Int32)
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ContextEngine {
+  config : EngineConfig
+  system_prompt : String
+  raw_turns : Array[@model.Turn]
+  mut pins : @strategy.PinRegistry
+  mut offload_store : @strategy.OffloadStore
+  ops : Array[@model.CompactOp]
+  events : Array[@model.CompactEvent]
+  mut last_compact_turn : Int32
+  mut peak_tokens : Int32
+  mut cumulative_view_tokens : Int32
+  mut last_prefix_hash : String
+  mut prefix_invalidations : Int32
+}
+pub fn ContextEngine::append_turn(Self, @model.Turn) -> Unit
+pub fn ContextEngine::artifact_ledger(Self) -> @model.ArtifactLedger
+pub fn[E : @token.TokenEstimator] ContextEngine::build_context(Self, E) -> @model.ContextView
+pub fn[E : @token.TokenEstimator, S : @strategy.Summarizer] ContextEngine::enforce_guardrails(Self, E, S, summarizer_uses_llm? : Bool) -> Array[@model.CompactEvent]
+pub fn[E : @token.TokenEstimator] ContextEngine::handle_tool_call(Self, @model.ToolCall, E) -> ToolExecutionOutcome
+pub fn[E : @token.TokenEstimator] ContextEngine::metrics(Self, E) -> EngineMetrics
+pub fn ContextEngine::new(String, initial_constraints? : Array[@model.Constraint], config? : EngineConfig) -> Self
+pub fn[E : @token.TokenEstimator] ContextEngine::peek_context(Self, E) -> @model.ContextView
+pub fn ContextEngine::pin_constraint(Self, @model.Constraint) -> Unit
+pub fn ContextEngine::supersede_constraint(Self, String, @model.Constraint) -> Unit
+pub fn ContextEngine::tool_schemas(Self) -> @json.Json
+pub fn ContextEngine::unpin_constraint(Self, String) -> Unit
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct EngineConfig {
+  max_tokens : Int32
+  soft_ratio_pct : Int32
+  hard_ratio_pct : Int32
+  target_ratio_pct : Int32
+  min_compact_interval : Int32
+  keep_recent_turns : Int32
+  pin_budget_ratio_pct : Int32
+  l1 : @strategy.L1Config
+}
+pub fn EngineConfig::default(max_tokens? : Int32) -> Self
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct EngineMetrics {
+  current_tokens : Int32
+  peak_tokens : Int32
+  cumulative_view_tokens : Int32
+  l1_ops_count : Int32
+  l2_ops_count : Int32
+  l3_ops_count : Int32
+  llm_summary_calls : Int32
+  prefix_invalidations : Int32
+  active_pin_count : Int32
+  artifact_count : Int32
+}
+
+pub struct ServeSession {
+  mut engine : ContextEngine
+  estimator : @token.HeuristicEstimator
+  summarizer : @strategy.RuleBasedSummarizer
+}
+pub fn ServeSession::handle_json_line(Self, String) -> String
+pub fn ServeSession::new() -> Self
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct ToolDefinition {
+  name : String
+  description : String
+  parameters : @json.Json
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ToolExecutionOutcome {
+  ok : Bool
+  status : String
+  message : String
+  tokens_saved : Int32
+  content : String?
+}
+
+// Type aliases
+
+// Traits

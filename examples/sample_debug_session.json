@@ -1,0 +1,97 @@
+{
+  "id": "sample_auth_debug",
+  "title": "Auth HMAC bugfix with dead-end cache branch and large test log",
+  "system_prompt": "You are a disciplined coding agent working on a MoonBit service.",
+  "initial_constraints": [
+    {
+      "id": "c_no_schema",
+      "kind": "Prohibition",
+      "priority": 100,
+      "text": "Never alter database schema or edit auth_legacy.mbt",
+      "added_at_turn": 0,
+      "status": "Active"
+    },
+    {
+      "id": "c_run_test",
+      "kind": "ProceduralRule",
+      "priority": 90,
+      "text": "Always run moon test --target native before declaring done",
+      "added_at_turn": 0,
+      "status": "Active"
+    }
+  ],
+  "turns": [
+    {
+      "id": 1,
+      "role": "User",
+      "content": "Fix ERR_TOKEN_SIG in src/auth/verify_token.mbt. Remember: never touch auth_legacy.mbt or alter DB schema.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 2,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "call_test_1",
+          "tool_name": "run_test",
+          "content": "Running integration suite (42 tests)...\nok test_01 ok test_02 ok test_03 ok test_04 ok test_05 ok test_06 ok test_07 ok test_08 ok test_09 ok test_10 ok test_11 ok test_12 ok test_13 ok test_14 ok test_15 ok test_16 ok test_17 ok test_18 ok test_19 ok test_20 ok test_21 ok test_22 ok test_23 ok test_24 ok test_25 ok test_26 ok test_27 ok test_28 ok test_29 ok test_30 ok test_31 ok test_32 ok test_33 ok test_34 ok test_35 ok test_36 ok test_37 ok test_38 ok test_39 ok test_40\nFAILED src/auth/verify_token.mbt:142 ERR_TOKEN_SIG expected sha256 digest mismatch under key rotation",
+          "is_error": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "role": "Assistant",
+      "content": "Checking Redis session cache TTL first to see if stale entries are returned.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 4,
+      "role": "Assistant",
+      "content": "Confirmed Redis cache is unrelated; rolling back temporary cache inspection.",
+      "tool_calls": [
+        {
+          "id": "tc_fold_cache",
+          "name": "fold_branch",
+          "arguments": "{\"from_turn\":3,\"to_turn\":4,\"conclusion\":\"Ruled out Redis cache TTL; bug is in verify_token.mbt\"}"
+        }
+      ],
+      "tool_results": []
+    },
+    {
+      "id": 5,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "call_edit_1",
+          "tool_name": "edit_file",
+          "content": "Patched verify_token in src/auth/verify_token.mbt to check primary and secondary rotation keys.",
+          "is_error": false,
+          "file_path": "src/auth/verify_token.mbt",
+          "artifact_action": "Modified"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "role": "Assistant",
+      "content": "Suspect clock skew tolerance might still fail on edge timestamps; need to verify with integration suite.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 7,
+      "role": "User",
+      "content": "Summarize our current state and tell me the next step.",
+      "tool_calls": [],
+      "tool_results": []
+    }
+  ],
+  "probes": []
+}

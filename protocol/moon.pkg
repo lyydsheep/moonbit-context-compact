@@ -1,0 +1,10 @@
+import {
+  "lyydsheep/context_compact/model",
+  "lyydsheep/context_compact/token",
+  "lyydsheep/context_compact/strategy",
+  "moonbitlang/core/json",
+}
+
+import {
+  "moonbitlang/core/quickcheck",
+} for "test"

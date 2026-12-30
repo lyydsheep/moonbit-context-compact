@@ -1,0 +1,397 @@
+///|
+fn parse_positive_int(s : String, fallback : Int32) -> Int32 {
+  if s.is_empty() {
+    return fallback
+  }
+  let mut acc : Int32 = 0
+  for ch in s {
+    if ch < '0' || ch > '9' {
+      return fallback
+    }
+    acc = acc * 10 + (ch.to_int() - '0'.to_int())
+  }
+  if acc > 0 {
+    acc
+  } else {
+    fallback
+  }
+}
+
+///|
+fn print_usage() -> Unit {
+  println("moonbit-context-compact v\{@lib.version()}")
+  println("")
+  println("Usage:")
+  println(
+    "  compact demo                                         Run built-in interactive scenario demo",
+  )
+  println(
+    "  compact tools                                        Print OpenAI-compatible tool JSON schemas",
+  )
+  println(
+    "  compact run <file.json> [--strategy hybrid|sliding|free_summary] [--max-tokens N] [--json]",
+  )
+  println(
+    "  compact serve                                        Run JSON-lines stdio server for external harnesses",
+  )
+}
+
+///|
+fn repeat_line(s : String, times : Int32) -> String {
+  let buf = StringBuilder()
+  let mut i = 0
+  while i < times {
+    buf.write_string(s)
+    i += 1
+  }
+  buf.to_string()
+}
+
+///|
+fn run_builtin_demo() -> Unit {
+  let est = @token.HeuristicEstimator::default()
+  let summarizer = @strategy.RuleBasedSummarizer::default()
+  let cfg : @protocol.EngineConfig = {
+    max_tokens: 340,
+    soft_ratio_pct: 50,
+    hard_ratio_pct: 80,
+    target_ratio_pct: 65,
+    min_compact_interval: 3,
+    keep_recent_turns: 2,
+    pin_budget_ratio_pct: 25,
+    l1: {
+      offload_char_threshold: 220,
+      offload_min_age_turns: 1,
+      mask_min_age_turns: 4,
+      mask_batch_size: 1,
+      keep_recent_turns: 1,
+      preview_chars: 70,
+    },
+  }
+  let engine = @protocol.ContextEngine::new(
+    "You are a disciplined coding agent.",
+    initial_constraints=[
+      @model.Constraint::new(
+        "c_no_schema",
+        Prohibition,
+        "Never alter database schema or edit auth_legacy.mbt",
+        priority=100,
+      ),
+      @model.Constraint::new(
+        "c_old_store",
+        ProceduralRule,
+        "Use SQLite for session cache",
+        priority=60,
+      ),
+    ],
+    config=cfg,
+  )
+
+  let big_test_log = "Running 48 auth integration tests...\n" +
+    repeat_line("  ok test_auth_case_passed\n", 28) +
+    "FAILED src/auth/verify_token.mbt:142 ERR_TOKEN_SIG invalid HMAC digest\n"
+
+  engine.append_turn(
+    @model.Turn::user(
+      1, "Fix ERR_TOKEN_SIG in src/auth/verify_token.mbt without changing DB schema.",
+    ),
+  )
+  engine.append_turn(
+    @model.Turn::tool(2, [
+      {
+        call_id: "c1",
+        tool_name: "run_test",
+        content: big_test_log,
+        is_error: true,
+        file_path: None,
+        artifact_action: None,
+      },
+    ]),
+  )
+  engine.append_turn(
+    @model.Turn::assistant(3, "Checking Redis cache TTL as possible cause."),
+  )
+  engine.append_turn(
+    @model.Turn::assistant(
+      4, "Confirmed Redis cache is unrelated; rolling back cache debug logs.",
+    ),
+  )
+
+  // Mid-session requirement change: supersede old SQLite rule cleanly.
+  engine.supersede_constraint(
+    "c_old_store",
+    @model.Constraint::new(
+      "c_new_store",
+      ProceduralRule,
+      "Use in-memory Map instead of SQLite",
+      priority=85,
+      added_at_turn=5,
+    ),
+  )
+  engine.append_turn(
+    @model.Turn::tool(5, [
+      {
+        call_id: "c2",
+        tool_name: "edit_file",
+        content: "Updated verify_token digest comparison in src/auth/verify_token.mbt",
+        is_error: false,
+        file_path: Some("src/auth/verify_token.mbt"),
+        artifact_action: Some(Modified),
+      },
+    ]),
+  )
+  engine.append_turn(
+    @model.Turn::assistant(
+      6, "Suspect rotating key fallback might still fail for legacy tokens; need integration check.",
+    ),
+  )
+
+  let raw_tokens = {
+    let mut sum = est.estimate_text(engine.system_prompt)
+    for t in engine.raw_turns {
+      sum += @token.estimate_turn(est, t)
+    }
+    sum
+  }
+
+  // 1) Model proactively folds dead-end Redis cache branch (t3-t4).
+  let fold_res = engine.handle_tool_call(
+    {
+      id: "tc_fold",
+      name: "fold_branch",
+      arguments: "{\"from_turn\":3,\"to_turn\":4,\"conclusion\":\"Redis cache ruled out; root cause is in verify_token.mbt\"}",
+    },
+    est,
+  )
+  // 2) Guardrail offloads large test log and checks watermark.
+  let _ = engine.enforce_guardrails(est, summarizer)
+  // 3) Model retrieves lossless slice of offloaded test log when needed.
+  let read_res = engine.handle_tool_call(
+    {
+      id: "tc_read",
+      name: "read_offloaded",
+      arguments: "{\"ref_id\":\"obs_t2_c1\",\"offset\":0,\"limit\":80}",
+    },
+    est,
+  )
+
+  let final_view = engine.build_context(est)
+  let metrics = engine.metrics(est)
+  let saved_pct = if raw_tokens > 0 {
+    (raw_tokens - final_view.estimated_tokens) * 100 / raw_tokens
+  } else {
+    0
+  }
+
+  println("=== moonbit-context-compact demo ===")
+  println(
+    "Raw turns: \{engine.raw_turns.length()} | Raw tokens: ~\{raw_tokens} -> Compacted: ~\{final_view.estimated_tokens} (saved \{saved_pct}%)",
+  )
+  println("Model fold_branch: \{fold_res.status} — \{fold_res.message}")
+  println("Model read_offloaded: \{read_res.status} — \{read_res.message}")
+  println(
+    "Active pins: \{metrics.active_pin_count} | Tracked artifacts: \{metrics.artifact_count} | L1 ops: \{metrics.l1_ops_count} | L2 ops: \{metrics.l2_ops_count} | L3 ops: \{metrics.l3_ops_count}",
+  )
+  println("")
+  println("--- Event Timeline ---")
+  for ev in engine.events {
+    println(
+      "  [t\{ev.turn_id}] \{ev.action}: \{ev.tokens_before} -> \{ev.tokens_after} tokens (\{ev.detail})",
+    )
+  }
+  println("")
+  println("--- Final Context View ---")
+  for msg in final_view.messages {
+    println("[\{msg.section}] \{msg.content}")
+  }
+}
+
+///|
+fn run_trajectory_report(
+  traj : @model.Trajectory,
+  strategy_name : String,
+  max_tokens : Int32,
+  json_output : Bool,
+) -> Unit {
+  let est = @token.HeuristicEstimator::default()
+  let summarizer = @strategy.RuleBasedSummarizer::default()
+  let mut raw_tokens = est.estimate_text(traj.system_prompt)
+  for t in traj.turns {
+    raw_tokens += @token.estimate_turn(est, t)
+  }
+
+  if strategy_name == "sliding" {
+    let view = @strategy.run_sliding_window(
+      traj.system_prompt,
+      traj.turns,
+      est,
+      max_tokens,
+    )
+    if json_output {
+      println(@json.to_json(view).stringify())
+    } else {
+      println("Trajectory: \{traj.id} (\{traj.title}) | Strategy: sliding")
+      println(
+        "Tokens: ~\{raw_tokens} -> ~\{view.estimated_tokens} | Messages: \{view.messages.length()}",
+      )
+      for msg in view.messages {
+        println("[\{msg.section}] \{msg.content}")
+      }
+    }
+    return
+  }
+
+  if strategy_name == "free_summary" {
+    let view = @strategy.run_free_summary(
+      traj.system_prompt,
+      traj.turns,
+      est,
+      max_tokens,
+    )
+    if json_output {
+      println(@json.to_json(view).stringify())
+    } else {
+      println("Trajectory: \{traj.id} (\{traj.title}) | Strategy: free_summary")
+      println(
+        "Tokens: ~\{raw_tokens} -> ~\{view.estimated_tokens} | Messages: \{view.messages.length()}",
+      )
+      for msg in view.messages {
+        println("[\{msg.section}] \{msg.content}")
+      }
+    }
+    return
+  }
+
+  // Default: hybrid L0-L3 engine stepping turn by turn.
+  let cfg = @protocol.EngineConfig::default(max_tokens~)
+  let engine = @protocol.ContextEngine::new(
+    traj.system_prompt,
+    initial_constraints=traj.initial_constraints,
+    config=cfg,
+  )
+  for turn in traj.turns {
+    engine.append_turn(turn)
+    for call in turn.tool_calls {
+      if @protocol.is_compact_tool(call.name) {
+        let _ = engine.handle_tool_call(call, est)
+      }
+    }
+    let _ = engine.enforce_guardrails(est, summarizer)
+    let _ = engine.build_context(est)
+  }
+  let final_view = engine.peek_context(est)
+  let metrics = engine.metrics(est)
+  if json_output {
+    let out : Map[String, Json] = Map([])
+    out["trajectory_id"] = Json::string(traj.id)
+    out["strategy"] = Json::string("hybrid")
+    out["raw_tokens"] = Json::number(raw_tokens.to_double())
+    out["metrics"] = @json.to_json(metrics)
+    out["events"] = @json.to_json(engine.events)
+    out["view"] = @json.to_json(final_view)
+    println(Json::object(out).stringify())
+  } else {
+    let saved_pct = if raw_tokens > 0 {
+      (raw_tokens - final_view.estimated_tokens) * 100 / raw_tokens
+    } else {
+      0
+    }
+    println("Trajectory: \{traj.id} (\{traj.title}) | Strategy: hybrid")
+    println(
+      "Tokens: ~\{raw_tokens} -> ~\{final_view.estimated_tokens} (saved \{saved_pct}%) | Peak: ~\{metrics.peak_tokens} | Prefix invalidations: \{metrics.prefix_invalidations}",
+    )
+    println(
+      "Active pins: \{metrics.active_pin_count} | Tracked artifacts: \{metrics.artifact_count} | Events: \{engine.events.length()}",
+    )
+    for ev in engine.events {
+      println(
+        "  [t\{ev.turn_id}] \{ev.action}: \{ev.tokens_before} -> \{ev.tokens_after} (\{ev.detail})",
+      )
+    }
+    println("")
+    for msg in final_view.messages {
+      println("[\{msg.section}] \{msg.content}")
+    }
+  }
+}
+
+///|
+async fn run_serve_loop() -> Unit {
+  let sess = @protocol.ServeSession::new()
+  for ;; {
+    let line_opt = @stdio.stdin.text.read_line() catch { _ => None }
+    match line_opt {
+      None => break
+      Some(raw) => {
+        let trimmed = raw.trim().to_owned()
+        if trimmed.is_empty() {
+          continue
+        }
+        let resp = sess.handle_json_line(trimmed)
+        @stdio.stdout.text.write_string(resp + "\n") catch {
+          _ => break
+        }
+      }
+    }
+  }
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  if args.length() < 2 {
+    print_usage()
+    return
+  }
+  let subcmd = args[1]
+  match subcmd {
+    "demo" => run_builtin_demo()
+    "tools" =>
+      println(@protocol.compact_tool_schemas_json().stringify(indent=2))
+    "serve" => run_serve_loop()
+    "run" => {
+      if args.length() < 3 {
+        println("Error: missing trajectory JSON file path.")
+        print_usage()
+        return
+      }
+      let path = args[2]
+      let mut strategy_name = "hybrid"
+      let mut max_tokens : Int32 = 1200
+      let mut json_output = false
+      let mut i = 3
+      while i < args.length() {
+        let flag = args[i]
+        if flag == "--strategy" && i + 1 < args.length() {
+          strategy_name = args[i + 1]
+          i += 2
+        } else if flag == "--max-tokens" && i + 1 < args.length() {
+          max_tokens = parse_positive_int(args[i + 1], 1200)
+          i += 2
+        } else if flag == "--json" {
+          json_output = true
+          i += 1
+        } else {
+          i += 1
+        }
+      }
+      let raw = @fs.read_text(path) catch {
+        e => {
+          println("Error reading '\{path}': \{e}")
+          return
+        }
+      }
+      let traj = @model.Trajectory::from_json_string(raw) catch {
+        e => {
+          println("Error parsing trajectory JSON: \{e}")
+          return
+        }
+      }
+      run_trajectory_report(traj, strategy_name, max_tokens, json_output)
+    }
+    _ => {
+      println("Unknown subcommand: \{subcmd}")
+      print_usage()
+    }
+  }
+}
