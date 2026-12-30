@@ -29,7 +29,10 @@ fn print_usage() -> Unit {
     "  compact tools                                        Print OpenAI-compatible tool JSON schemas",
   )
   println(
-    "  compact run <file.json> [--strategy hybrid|sliding|free_summary] [--max-tokens N] [--json]",
+    "  compact run <file> [--from-pi] [--strategy hybrid|sliding|free_summary] [--max-tokens N] [--json]",
+  )
+  println(
+    "  compact import-pi <session.jsonl> [-o <out.json>]    Convert a pi-agent JSONL session to Trajectory JSON",
   )
   println(
     "  compact serve                                        Run JSON-lines stdio server for external harnesses",
@@ -349,9 +352,50 @@ async fn main {
     "tools" =>
       println(@protocol.compact_tool_schemas_json().stringify(indent=2))
     "serve" => run_serve_loop()
+    "import-pi" => {
+      if args.length() < 3 {
+        println("Error: missing pi-agent .jsonl session path.")
+        print_usage()
+        return
+      }
+      let path = args[2]
+      let mut out_path : String? = None
+      let mut i = 3
+      while i < args.length() {
+        if (args[i] == "-o" || args[i] == "--out") && i + 1 < args.length() {
+          out_path = Some(args[i + 1])
+          i += 2
+        } else {
+          i += 1
+        }
+      }
+      let raw = @fs.read_text(path) catch {
+        e => {
+          println("Error reading '\{path}': \{e}")
+          return
+        }
+      }
+      let imported = @adapter.import_pi_session_jsonl(raw)
+      let json_str = @json.to_json(imported.trajectory).stringify(indent=2)
+      match out_path {
+        Some(target) => {
+          let write_res = Ok(@fs.write_text(target, json_str)) catch {
+            e => Err("Error writing '\{target}': \{e}")
+          }
+          match write_res {
+            Ok(_) =>
+              println(
+                "Imported \{imported.stats.imported_turns} turns (from \{imported.stats.total_lines} lines, \{imported.stats.compaction_entries_seen} pi compactions) -> \{target}",
+              )
+            Err(msg) => println(msg)
+          }
+        }
+        None => println(json_str)
+      }
+    }
     "run" => {
       if args.length() < 3 {
-        println("Error: missing trajectory JSON file path.")
+        println("Error: missing trajectory file path.")
         print_usage()
         return
       }
@@ -359,6 +403,7 @@ async fn main {
       let mut strategy_name = "hybrid"
       let mut max_tokens : Int32 = 1200
       let mut json_output = false
+      let mut from_pi = path.has_suffix(".jsonl")
       let mut i = 3
       while i < args.length() {
         let flag = args[i]
@@ -371,6 +416,9 @@ async fn main {
         } else if flag == "--json" {
           json_output = true
           i += 1
+        } else if flag == "--from-pi" {
+          from_pi = true
+          i += 1
         } else {
           i += 1
         }
@@ -381,10 +429,14 @@ async fn main {
           return
         }
       }
-      let traj = @model.Trajectory::from_json_string(raw) catch {
-        e => {
-          println("Error parsing trajectory JSON: \{e}")
-          return
+      let traj = if from_pi {
+        @adapter.import_pi_session_jsonl(raw).trajectory
+      } else {
+        @model.Trajectory::from_json_string(raw) catch {
+          e => {
+            println("Error parsing trajectory JSON: \{e}")
+            return
+          }
         }
       }
       run_trajectory_report(traj, strategy_name, max_tokens, json_output)

@@ -14,6 +14,8 @@ pub fn build_summary_prompt_messages(Array[@model.Turn], Array[@model.Constraint
 
 pub async fn chat_completion(OpenAIConfig, Array[@model.ViewMessage], tools? : @json.Json?, json_mode? : Bool) -> Result[ChatCompletionResult, String]
 
+pub fn import_pi_session_jsonl(String, default_id? : String) -> PiImportResult
+
 pub fn parse_chat_response_json(@json.Json) -> Result[ChatCompletionResult, String]
 
 pub fn parse_structured_summary_or_fallback(String, Array[@model.Turn], Array[@model.Constraint], @model.StructuredSummary?) -> (@model.StructuredSummary, Bool)
@@ -47,6 +49,20 @@ pub(all) struct OpenAIConfig {
 }
 pub fn OpenAIConfig::from_env() -> Result[Self, String]
 pub fn OpenAIConfig::new(String, base_url? : String, model? : String, temperature? : Double, max_tokens? : Int32) -> Self
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PiImportResult {
+  trajectory : @model.Trajectory
+  stats : PiImportStats
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PiImportStats {
+  total_lines : Int32
+  imported_turns : Int32
+  skipped_entries : Int32
+  compaction_entries_seen : Int32
+}
 
 // Type aliases
 
