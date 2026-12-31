@@ -1,0 +1,100 @@
+// Generated file, DON'T EDIT IT
+package "lyydsheep/context_compact/eval"
+
+import {
+  "lyydsheep/context_compact/model",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn all_strategies() -> Array[EvalStrategy]
+
+pub fn evaluate_suite(Array[@model.Trajectory], strategies? : Array[EvalStrategy], max_tokens? : Int32) -> EvalReport
+
+pub fn evaluate_trajectory(@model.Trajectory, EvalStrategy, max_tokens? : Int32) -> CaseEvalResult
+
+pub fn render_json_report(EvalReport) -> String
+
+pub fn render_markdown_report(EvalReport) -> String
+
+pub fn score_context_view(@model.Trajectory, @model.ContextView) -> ScoreBreakdown
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct CaseEvalResult {
+  trajectory_id : String
+  trajectory_title : String
+  strategy : String
+  max_tokens : Int32
+  turns_count : Int32
+  scores : ScoreBreakdown
+  efficiency : EfficiencyMetrics
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct EfficiencyMetrics {
+  raw_tokens : Int32
+  final_tokens : Int32
+  peak_tokens : Int32
+  cumulative_tokens : Int32
+  token_savings_pct : Int32
+  prefix_invalidations : Int32
+  compaction_events : Int32
+  extra_summary_calls : Int32
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct EvalReport {
+  max_tokens : Int32
+  dataset_count : Int32
+  summaries : Array[StrategyAggregate]
+  cases : Array[CaseEvalResult]
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum EvalStrategy {
+  SlidingWindow
+  FreeSummary
+  L1Only
+  Hybrid
+}
+pub fn EvalStrategy::name(Self) -> String
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ScoreBreakdown {
+  goal_recall_pct : Int32
+  active_constraint_recall_pct : Int32
+  superseded_cleared_pct : Int32
+  procedural_rule_recall_pct : Int32
+  artifact_accuracy_pct : Int32
+  identifier_recall_pct : Int32
+  hypothesis_fidelity_pct : Int32
+  dead_end_pruned_pct : Int32
+  overall_quality_pct : Int32
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct StrategyAggregate {
+  strategy : String
+  case_count : Int32
+  overall_quality_pct : Int32
+  active_constraint_recall_pct : Int32
+  superseded_cleared_pct : Int32
+  procedural_rule_recall_pct : Int32
+  artifact_accuracy_pct : Int32
+  identifier_recall_pct : Int32
+  hypothesis_fidelity_pct : Int32
+  dead_end_pruned_pct : Int32
+  avg_savings_pct : Int32
+  avg_peak_tokens : Int32
+  avg_final_tokens : Int32
+  avg_prefix_invalidations : Int32
+  total_summary_calls : Int32
+}
+
+// Type aliases
+
+// Traits

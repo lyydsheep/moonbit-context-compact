@@ -160,7 +160,14 @@ pub fn[E : @token.TokenEstimator] project_context_view(
 
   // 2. Stable prefix: L0 Active Pinned Constraints (bypasses summarization)
   let pin_budget = if config.max_tokens > 0 && config.pin_budget_ratio_pct > 0 {
-    config.max_tokens * config.pin_budget_ratio_pct / 100
+    let ratio_budget = config.max_tokens * config.pin_budget_ratio_pct / 100
+    let cap_third = config.max_tokens / 3
+    let min_floor = if cap_third < 80 { cap_third } else { 80 }
+    if ratio_budget < min_floor {
+      min_floor
+    } else {
+      ratio_budget
+    }
   } else {
     0
   }

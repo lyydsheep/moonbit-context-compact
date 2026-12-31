@@ -188,6 +188,24 @@ fn compact_snippet(text : String, max_chars : Int32) -> String {
 }
 
 ///|
+fn first_sentence_snippet(text : String, max_chars : Int32) -> String {
+  let clean = compact_snippet(text, max_chars)
+  let buf = StringBuilder()
+  let mut prev_dot = false
+  for ch in clean {
+    if prev_dot && ch == ' ' {
+      break
+    }
+    buf.write_char(ch)
+    if ch == '。' {
+      break
+    }
+    prev_dot = ch == '.'
+  }
+  buf.to_string().trim().to_owned()
+}
+
+///|
 pub fn RuleBasedSummarizer::summarize(
   self : RuleBasedSummarizer,
   turns : Array[@model.Turn],
@@ -233,7 +251,7 @@ pub fn RuleBasedSummarizer::summarize(
 
   for turn in turns {
     if goal.is_empty() && turn.role is User && turn.content.length() > 0 {
-      goal = compact_snippet(turn.content, 160)
+      goal = first_sentence_snippet(turn.content, 160)
     }
     if turn.content.length() > 0 {
       for id in extract_identifiers(turn.content, limit=self.max_identifiers) {
