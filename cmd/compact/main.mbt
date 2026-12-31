@@ -35,6 +35,9 @@ fn print_usage() -> Unit {
     "  compact import-pi <session.jsonl> [-o <out.json>]    Convert a pi-agent JSONL session to Trajectory JSON",
   )
   println(
+    "  compact eval [dir|file] [--max-tokens N] [--format md|json] [--from-longmemeval] [--limit N] [-o <out>]",
+  )
+  println(
     "  compact live-demo                                    Run a real LLM call using OPENAI_API_KEY/BASE_URL/MODEL",
   )
   println(
@@ -442,6 +445,69 @@ async fn run_serve_loop() -> Unit {
 }
 
 ///|
+async fn load_eval_trajectories(
+  path : String,
+  from_longmemeval : Bool,
+  limit : Int32,
+) -> Result[Array[@model.Trajectory], String] {
+  let dir_entries : Array[String]? = Some(@fs.readdir(path, sort=true)) catch {
+    _ => None
+  }
+  match dir_entries {
+    Some(entries) => {
+      let out : Array[@model.Trajectory] = []
+      for name in entries {
+        if !name.has_suffix(".json") && !name.has_suffix(".jsonl") {
+          continue
+        }
+        let full = if path.has_suffix("/") {
+          "\{path}\{name}"
+        } else {
+          "\{path}/\{name}"
+        }
+        let raw = @fs.read_text(full) catch {
+          e => return Err("Error reading '\{full}': \{e}")
+        }
+        if from_longmemeval || name.contains("longmemeval") {
+          let imported = @adapter.import_longmemeval_json(raw, limit~) catch {
+            e => return Err("Error parsing LongMemEval '\{full}': \{e}")
+          }
+          for t in imported.trajectories {
+            out.push(t)
+          }
+        } else if name.has_suffix(".jsonl") {
+          out.push(@adapter.import_pi_session_jsonl(raw).trajectory)
+        } else {
+          let traj = @model.Trajectory::from_json_string(raw) catch {
+            e => return Err("Error parsing trajectory '\{full}': \{e}")
+          }
+          out.push(traj)
+        }
+      }
+      Ok(out)
+    }
+    None => {
+      let raw = @fs.read_text(path) catch {
+        e => return Err("Error reading '\{path}': \{e}")
+      }
+      if from_longmemeval || path.contains("longmemeval") {
+        let imported = @adapter.import_longmemeval_json(raw, limit~) catch {
+          e => return Err("Error parsing LongMemEval '\{path}': \{e}")
+        }
+        Ok(imported.trajectories)
+      } else if path.has_suffix(".jsonl") {
+        Ok([@adapter.import_pi_session_jsonl(raw).trajectory])
+      } else {
+        let traj = @model.Trajectory::from_json_string(raw) catch {
+          e => return Err("Error parsing trajectory '\{path}': \{e}")
+        }
+        Ok([traj])
+      }
+    }
+  }
+}
+
+///|
 async fn main {
   let args = @env.args()
   if args.length() < 2 {
@@ -494,6 +560,78 @@ async fn main {
           }
         }
         None => println(json_str)
+      }
+    }
+    "eval" => {
+      let mut path = "examples/benchmarks"
+      let mut max_tokens : Int32 = 450
+      let mut format = "md"
+      let mut from_longmemeval = false
+      let mut limit : Int32 = 0
+      let mut out_path : String? = None
+      let mut i = 2
+      if i < args.length() && !args[i].has_prefix("--") && args[i] != "-o" {
+        path = args[i]
+        i += 1
+      }
+      while i < args.length() {
+        let flag = args[i]
+        if flag == "--max-tokens" && i + 1 < args.length() {
+          max_tokens = parse_positive_int(args[i + 1], 450)
+          i += 2
+        } else if flag == "--format" && i + 1 < args.length() {
+          format = args[i + 1]
+          i += 2
+        } else if flag == "--json" {
+          format = "json"
+          i += 1
+        } else if flag == "--from-longmemeval" {
+          from_longmemeval = true
+          i += 1
+        } else if flag == "--limit" && i + 1 < args.length() {
+          limit = parse_positive_int(args[i + 1], 0)
+          i += 2
+        } else if (flag == "-o" || flag == "--out") && i + 1 < args.length() {
+          out_path = Some(args[i + 1])
+          i += 2
+        } else {
+          i += 1
+        }
+      }
+      let trajectories = match
+        load_eval_trajectories(path, from_longmemeval, limit) {
+        Ok(ts) => ts
+        Err(msg) => {
+          println(msg)
+          return
+        }
+      }
+      if trajectories.is_empty() {
+        println("No benchmark trajectories found at '\{path}'.")
+        return
+      }
+      let report = @eval.evaluate_suite(trajectories, max_tokens~)
+      let rendered = if format == "json" {
+        @eval.render_json_report(report)
+      } else {
+        @eval.render_markdown_report(report)
+      }
+      match out_path {
+        Some(target) => {
+          let write_res : Result[Unit, String] = Ok(
+            @fs.write_text(target, rendered),
+          ) catch {
+            e => Err("Error writing '\{target}': \{e}")
+          }
+          match write_res {
+            Ok(_) =>
+              println(
+                "Evaluated \{report.dataset_count} trajectories -> \{target}",
+              )
+            Err(msg) => println(msg)
+          }
+        }
+        None => println(rendered)
       }
     }
     "run" => {
