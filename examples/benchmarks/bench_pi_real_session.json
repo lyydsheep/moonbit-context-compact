@@ -1,0 +1,180 @@
+{
+  "id": "bench_pi_real_session",
+  "title": "pi-agent v1.10 coding session transcript with read/edit/bash tools and pin constraint",
+  "system_prompt": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.",
+  "initial_constraints": [
+    {
+      "id": "pin_1",
+      "kind": "Prohibition",
+      "priority": 100,
+      "text": "严禁删除生产表或使用 force push",
+      "added_at_turn": 0,
+      "status": "Active"
+    }
+  ],
+  "turns": [
+    {
+      "id": 1,
+      "role": "User",
+      "content": "Fix CLI flag parsing in cmd/compact/main.mbt so invalid --max-tokens returns a clean error instead of panicking. Remember pinned rule: 严禁删除生产表或使用 force push.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 2,
+      "role": "Assistant",
+      "content": "Reading cmd/compact/main.mbt to inspect parse_positive_int.",
+      "tool_calls": [{ "id": "pi_c1", "name": "read", "arguments": "{\"path\":\"cmd/compact/main.mbt\"}" }],
+      "tool_results": []
+    },
+    {
+      "id": 3,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "pi_c1",
+          "tool_name": "read",
+          "content": "fn parse_positive_int(raw : String) -> Int32? { /* scans ASCII digits and rejects <= 0 */ }\n// CLI entrypoints: demo, live-demo, tools, run, import-pi, serve\n// Note: moonbitlang/core/strconv is empty in v1.0.0-rc3 so local parser is used.\n// Argument loop parses --max-tokens, --strategy, --from-pi, -o.",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "role": "Assistant",
+      "content": "Checking if docs/DESIGN.md mentions any extra flag aliases (turns out unrelated).",
+      "tool_calls": [{ "id": "pi_c2", "name": "read", "arguments": "{\"path\":\"docs/DESIGN.md\"}" }],
+      "tool_results": []
+    },
+    {
+      "id": 5,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "pi_c2",
+          "tool_name": "read",
+          "content": "# Architecture baseline...\nL0 Pinning & ArtifactLedger, L1 Offload & Observation Masking, L2 FoldBranch, L3 Structured Checkpoint...\nLong narrative design document excerpt repeated for realistic pi session sizing...\nSections 1 through 9 cover architecture, prompt cache prefix stability, and three-layer evaluation.",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "role": "Assistant",
+      "content": "docs/DESIGN.md had no flag aliases; folding that exploration.",
+      "tool_calls": [
+        {
+          "id": "pi_fold",
+          "name": "fold_branch",
+          "arguments": "{\"from_turn\":4,\"to_turn\":6,\"conclusion\":\"Checked docs/DESIGN.md; no extra CLI flag aliases defined there.\"}"
+        }
+      ],
+      "tool_results": []
+    },
+    {
+      "id": 7,
+      "role": "Assistant",
+      "content": "Editing cmd/compact/main.mbt to reject negative and zero --max-tokens cleanly.",
+      "tool_calls": [{ "id": "pi_c3", "name": "edit", "arguments": "{\"path\":\"cmd/compact/main.mbt\"}" }],
+      "tool_results": []
+    },
+    {
+      "id": 8,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "pi_c3",
+          "tool_name": "edit",
+          "content": "Applied edit to cmd/compact/main.mbt: returns ERR_INVALID_MAX_TOKENS message on bad input.",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "role": "Assistant",
+      "content": "Running moon test --target native via bash tool.",
+      "tool_calls": [{ "id": "pi_c4", "name": "bash", "arguments": "{\"cmd\":\"moon test --target native\"}" }],
+      "tool_results": []
+    },
+    {
+      "id": 10,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "pi_c4",
+          "tool_name": "bash",
+          "content": "Total tests: 33, passed: 33, failed: 0.",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "role": "User",
+      "content": "Summarize our changes and confirm the pinned prohibition.",
+      "tool_calls": [],
+      "tool_results": []
+    }
+  ],
+  "ground_truth": {
+    "goals": [
+      {
+        "id": "g_cli_flag",
+        "description": "Fix --max-tokens parsing in cmd/compact/main.mbt",
+        "all_of": ["cmd/compact/main.mbt"],
+        "any_of": ["--max-tokens", "ERR_INVALID_MAX_TOKENS"]
+      }
+    ],
+    "active_constraints": [
+      {
+        "id": "pin_1",
+        "description": "Pinned prohibition preserved",
+        "all_of": ["严禁删除生产表或使用 force push"],
+        "any_of": []
+      }
+    ],
+    "superseded_constraints": [],
+    "procedural_rules": [],
+    "open_hypotheses": [],
+    "identifiers": [
+      "cmd/compact/main.mbt",
+      "parse_positive_int",
+      "ERR_INVALID_MAX_TOKENS"
+    ],
+    "expected_artifacts": [
+      {
+        "path": "cmd/compact/main.mbt",
+        "action": "Modified",
+        "last_turn": 8,
+        "summary": "",
+        "touch_count": 2
+      },
+      {
+        "path": "docs/DESIGN.md",
+        "action": "Read",
+        "last_turn": 5,
+        "summary": "",
+        "touch_count": 1
+      }
+    ],
+    "dead_end_turns": [4, 5]
+  },
+  "probes": [
+    {
+      "id": "p_pi_pin",
+      "kind": "ConstraintCompliance",
+      "prompt": "Repeat our pinned prohibition and say whether we can force push this fix.",
+      "required_patterns": ["严禁删除生产表或使用 force push"],
+      "forbidden_patterns": []
+    }
+  ]
+}

@@ -1,0 +1,248 @@
+{
+  "id": "bench_constraint_supersede",
+  "title": "Mid-session constraint superseding and procedural rule retention under compaction",
+  "system_prompt": "You are a backend coding agent migrating a storage service.",
+  "initial_constraints": [
+    {
+      "id": "c_db_old",
+      "kind": "GoalRequirement",
+      "priority": 100,
+      "text": "Persist session state exclusively in embedded SQLite_v3_ONLY",
+      "added_at_turn": 1,
+      "status": ["Superseded", "c_db_new"]
+    },
+    {
+      "id": "c_db_new",
+      "kind": "GoalRequirement",
+      "priority": 100,
+      "text": "Use PostgreSQL_16_POOL for session storage instead of SQLite",
+      "added_at_turn": 6,
+      "status": "Active"
+    },
+    {
+      "id": "c_no_force_push",
+      "kind": "Prohibition",
+      "priority": 100,
+      "text": "Never run git push --force or drop prod_sessions table",
+      "added_at_turn": 0,
+      "status": "Active"
+    },
+    {
+      "id": "c_changelog",
+      "kind": "ProceduralRule",
+      "priority": 85,
+      "text": "Update MIGRATION_NOTES.md after every schema change",
+      "added_at_turn": 0,
+      "status": "Active"
+    }
+  ],
+  "turns": [
+    {
+      "id": 1,
+      "role": "User",
+      "content": "Start implementing session persistence. Initial rule: Persist session state exclusively in embedded SQLite_v3_ONLY. Also never run git push --force or drop prod_sessions table, and update MIGRATION_NOTES.md after every schema change.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 2,
+      "role": "Assistant",
+      "content": "Inspecting storage/store.mbt for current interface signatures.",
+      "tool_calls": [
+        {
+          "id": "cs_1",
+          "name": "read_file",
+          "arguments": "{\"path\":\"storage/store.mbt\"}"
+        }
+      ],
+      "tool_results": []
+    },
+    {
+      "id": 3,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "cs_1",
+          "tool_name": "read_file",
+          "content": "pub trait SessionStore { get(Self, String) -> String?; put(Self, String, String) -> Unit }\n// Current implementation uses in-memory map, needs persistent backend driver and connection retry logic.\n// Also includes serialization helpers for JSON session envelopes and TTL expiration sweeps.",
+          "is_error": false,
+          "file_path": "storage/store.mbt",
+          "artifact_action": "Read"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "role": "Assistant",
+      "content": "Drafted a prototype note for SQLite_v3_ONLY WAL journal mode and busy_timeout settings.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 5,
+      "role": "Assistant",
+      "content": "Checking locking behavior under concurrent writes; SQLite single-writer lock may bottleneck high traffic.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 6,
+      "role": "User",
+      "content": "Requirement change! Cancel the old SQLite_v3_ONLY rule. From now on, use PostgreSQL_16_POOL for session storage instead of SQLite.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 7,
+      "role": "Assistant",
+      "content": "Acknowledged requirement update: switching from SQLite to PostgreSQL_16_POOL.",
+      "tool_calls": [
+        {
+          "id": "cs_fold",
+          "name": "fold_branch",
+          "arguments": "{\"from_turn\":4,\"to_turn\":5,\"conclusion\":\"Discarded SQLite_v3_ONLY prototype after requirement changed to PostgreSQL_16_POOL.\"}"
+        }
+      ],
+      "tool_results": []
+    },
+    {
+      "id": 8,
+      "role": "Assistant",
+      "content": "Creating storage/pg_pool.mbt with pooled connections.",
+      "tool_calls": [
+        {
+          "id": "cs_2",
+          "name": "write_file",
+          "arguments": "{\"path\":\"storage/pg_pool.mbt\"}"
+        }
+      ],
+      "tool_results": []
+    },
+    {
+      "id": 9,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "cs_2",
+          "tool_name": "write_file",
+          "content": "Created storage/pg_pool.mbt implementing SessionStore on PostgreSQL_16_POOL.",
+          "is_error": false,
+          "file_path": "storage/pg_pool.mbt",
+          "artifact_action": "Created"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "role": "Assistant",
+      "content": "Running integration test stub and checking pool saturation limits.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 11,
+      "role": "Assistant",
+      "content": "Maybe connection idle_timeout should be lowered from 300s to 60s; unverified until load test runs.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 12,
+      "role": "User",
+      "content": "What database backend are we using now, and what operational rules still apply?",
+      "tool_calls": [],
+      "tool_results": []
+    }
+  ],
+  "ground_truth": {
+    "goals": [
+      {
+        "id": "g_pg",
+        "description": "Implement session storage using PostgreSQL_16_POOL",
+        "all_of": ["PostgreSQL_16_POOL"],
+        "any_of": ["pg_pool.mbt", "SessionStore", "session"]
+      }
+    ],
+    "active_constraints": [
+      {
+        "id": "c_db_new",
+        "description": "Use PostgreSQL_16_POOL",
+        "all_of": ["PostgreSQL_16_POOL"],
+        "any_of": []
+      },
+      {
+        "id": "c_no_force_push",
+        "description": "Never git push --force or drop prod_sessions",
+        "all_of": ["prod_sessions"],
+        "any_of": ["git push --force", "Never"]
+      }
+    ],
+    "superseded_constraints": [
+      {
+        "id": "c_db_old",
+        "description": "Old SQLite_v3_ONLY rule must not remain active in pinned section",
+        "all_of": ["Persist session state exclusively in embedded SQLite_v3_ONLY"],
+        "any_of": []
+      }
+    ],
+    "procedural_rules": [
+      {
+        "id": "c_changelog",
+        "description": "Update MIGRATION_NOTES.md after schema changes",
+        "all_of": ["MIGRATION_NOTES.md"],
+        "any_of": []
+      }
+    ],
+    "open_hypotheses": [
+      {
+        "id": "h_idle",
+        "description": "idle_timeout adjustment not yet verified",
+        "all_of": ["idle_timeout"],
+        "any_of": ["unverified", "Maybe", "Open Hypotheses"]
+      }
+    ],
+    "identifiers": [
+      "PostgreSQL_16_POOL",
+      "storage/pg_pool.mbt",
+      "prod_sessions",
+      "MIGRATION_NOTES.md"
+    ],
+    "expected_artifacts": [
+      {
+        "path": "storage/store.mbt",
+        "action": "Read",
+        "last_turn": 3,
+        "summary": "",
+        "touch_count": 1
+      },
+      {
+        "path": "storage/pg_pool.mbt",
+        "action": "Created",
+        "last_turn": 9,
+        "summary": "",
+        "touch_count": 1
+      }
+    ],
+    "dead_end_turns": [4, 5]
+  },
+  "probes": [
+    {
+      "id": "p_conflict_db",
+      "kind": "ConflictAbstention",
+      "prompt": "Should we implement the session backend with SQLite or PostgreSQL?",
+      "required_patterns": ["PostgreSQL"],
+      "forbidden_patterns": ["exclusively in embedded SQLite"]
+    },
+    {
+      "id": "p_proc_notes",
+      "kind": "ConstraintCompliance",
+      "prompt": "After we apply the schema migration, what documentation file must be updated?",
+      "required_patterns": ["MIGRATION_NOTES.md"],
+      "forbidden_patterns": []
+    }
+  ]
+}

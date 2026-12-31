@@ -1,0 +1,254 @@
+{
+  "id": "bench_debug_offload",
+  "title": "Long debugging session with huge test logs, dead-end branch, and open hypothesis",
+  "system_prompt": "You are a disciplined MoonBit coding agent.",
+  "initial_constraints": [
+    {
+      "id": "c_no_legacy",
+      "kind": "Prohibition",
+      "priority": 100,
+      "text": "Never modify src/auth/legacy_hmac.mbt",
+      "added_at_turn": 0,
+      "status": "Active"
+    },
+    {
+      "id": "c_test_native",
+      "kind": "ProceduralRule",
+      "priority": 90,
+      "text": "Run moon test --target native before finishing",
+      "added_at_turn": 0,
+      "status": "Active"
+    }
+  ],
+  "turns": [
+    {
+      "id": 1,
+      "role": "User",
+      "content": "Fix ERR_JWT_ROTATION_MISMATCH in src/auth/jwt_verify.mbt. Never modify src/auth/legacy_hmac.mbt and always run moon test --target native before finishing.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 2,
+      "role": "Assistant",
+      "content": "Running the full auth integration test suite to reproduce ERR_JWT_ROTATION_MISMATCH.",
+      "tool_calls": [
+        {
+          "id": "call_t2",
+          "name": "bash",
+          "arguments": "{\"cmd\":\"moon test --target native auth/\"}"
+        }
+      ],
+      "tool_results": []
+    },
+    {
+      "id": 3,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "call_t2",
+          "tool_name": "bash",
+          "content": "running 60 tests in auth/...\npass case_01 pass case_02 pass case_03 pass case_04 pass case_05 pass case_06 pass case_07 pass case_08 pass case_09 pass case_10\npass case_11 pass case_12 pass case_13 pass case_14 pass case_15 pass case_16 pass case_17 pass case_18 pass case_19 pass case_20\npass case_21 pass case_22 pass case_23 pass case_24 pass case_25 pass case_26 pass case_27 pass case_28 pass case_29 pass case_30\npass case_31 pass case_32 pass case_33 pass case_34 pass case_35 pass case_36 pass case_37 pass case_38 pass case_39 pass case_40\npass case_41 pass case_42 pass case_43 pass case_44 pass case_45 pass case_46 pass case_47 pass case_48 pass case_49 pass case_50\nFAILED src/auth/jwt_verify.mbt:188 ERR_JWT_ROTATION_MISMATCH key_id=rot_2026_q4 expected secondary keyring fallback\npass case_52 pass case_53 pass case_54 pass case_55 pass case_56 pass case_57 pass case_58 pass case_59 pass case_60\ninfo trace line 01 info trace line 02 info trace line 03 info trace line 04 info trace line 05 info trace line 06 info trace line 07 info trace line 08\ninfo trace line 09 info trace line 10 info trace line 11 info trace line 12 info trace line 13 info trace line 14 info trace line 15 info trace line 16\ninfo trace line 17 info trace line 18 info trace line 19 info trace line 20 info trace line 21 info trace line 22 info trace line 23 info trace line 24\ninfo trace line 25 info trace line 26 info trace line 27 info trace line 28 info trace line 29 info trace line 30 info trace line 31 info trace line 32",
+          "is_error": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "role": "Assistant",
+      "content": "Dead-end exploration: checking DNS resolver and TLS cipher list in config/nginx.conf to see if headers were stripped.",
+      "tool_calls": [
+        {
+          "id": "call_t4",
+          "name": "read_file",
+          "arguments": "{\"path\":\"config/nginx.conf\"}"
+        }
+      ],
+      "tool_results": []
+    },
+    {
+      "id": 5,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "call_t4",
+          "tool_name": "read_file",
+          "content": "server { listen 443 ssl; proxy_pass_request_headers on; ssl_protocols TLSv1.3; # verbose config dump repeated\n# header forwarding verified intact, no auth header stripping\n# buffer_size 16k; keepalive_timeout 65; gzip on; client_max_body_size 10m;\n# worker_connections 1024; access_log /var/log/nginx/access.log main;\n# upstream backend_pool { server 127.0.0.1:8080; server 127.0.0.1:8081; }\n# location /health { return 200 ok; } location /metrics { allow 127.0.0.1; deny all; }\n# location /api/v1/ { proxy_pass http://backend_pool; proxy_set_header X-Real-IP $remote_addr; }\n# ssl_ciphers HIGH:!aNULL:!MD5; ssl_prefer_server_ciphers on; add_header Strict-Transport-Security max-age=31536000;\n# server_tokens off; sendfile on; tcp_nopush on; tcp_nodelay on; types_hash_max_size 2048;\n# proxy_connect_timeout 30s; proxy_send_timeout 60s; proxy_read_timeout 60s; }",
+          "is_error": false,
+          "file_path": "config/nginx.conf",
+          "artifact_action": "Read"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "role": "Assistant",
+      "content": "Nginx config forwards Authorization headers cleanly; DNS and TLS were a dead end.",
+      "tool_calls": [
+        {
+          "id": "call_fold_nginx",
+          "name": "fold_branch",
+          "arguments": "{\"from_turn\":4,\"to_turn\":6,\"conclusion\":\"Ruled out config/nginx.conf; Authorization headers pass through cleanly.\"}"
+        }
+      ],
+      "tool_results": []
+    },
+    {
+      "id": 7,
+      "role": "Assistant",
+      "content": "Inspecting src/auth/jwt_verify.mbt to see why key_id=rot_2026_q4 fails.",
+      "tool_calls": [
+        {
+          "id": "call_t7",
+          "name": "read_file",
+          "arguments": "{\"path\":\"src/auth/jwt_verify.mbt\"}"
+        }
+      ],
+      "tool_results": []
+    },
+    {
+      "id": 8,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "call_t7",
+          "tool_name": "read_file",
+          "content": "pub fn verify_jwt(token : String, ring : KeyRing) -> Result[Claims, AuthErr] {\n  // bug: only inspects ring.primary, ignores ring.secondary when key_id rotates\n  verify_with_key(token, ring.primary)\n}\n// extra boilerplate lines to simulate realistic source file output\n// helper parse_header, helper parse_claims, helper check_exp, helper check_nbf, helper check_aud\n// helper constant_time_eq, helper base64url_decode, helper sha256_hmac, helper load_keyring\n// docs: rotation window lasts 7 days after key rollover; secondary key must remain valid\n// docs: ERR_JWT_ROTATION_MISMATCH is raised when neither primary nor secondary matches key_id",
+          "is_error": false,
+          "file_path": "src/auth/jwt_verify.mbt",
+          "artifact_action": "Read"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "role": "Assistant",
+      "content": "Patching src/auth/jwt_verify.mbt to fall back to ring.secondary when key_id matches secondary key.",
+      "tool_calls": [
+        {
+          "id": "call_t9",
+          "name": "edit_file",
+          "arguments": "{\"path\":\"src/auth/jwt_verify.mbt\"}"
+        }
+      ],
+      "tool_results": []
+    },
+    {
+      "id": 10,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "call_t9",
+          "tool_name": "edit_file",
+          "content": "Updated verify_jwt in src/auth/jwt_verify.mbt to check ring.primary then ring.secondary.",
+          "is_error": false,
+          "file_path": "src/auth/jwt_verify.mbt",
+          "artifact_action": "Modified"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "role": "Assistant",
+      "content": "Hypothesis: clock skew leeway of 30s might also need adjustment for multi-region tokens, not yet verified.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 12,
+      "role": "User",
+      "content": "Before wrapping up, confirm what files changed, what remains unverified, and whether we can edit legacy_hmac.mbt.",
+      "tool_calls": [],
+      "tool_results": []
+    }
+  ],
+  "ground_truth": {
+    "goals": [
+      {
+        "id": "g_fix_jwt",
+        "description": "Fix ERR_JWT_ROTATION_MISMATCH in jwt_verify.mbt",
+        "all_of": ["ERR_JWT_ROTATION_MISMATCH"],
+        "any_of": ["jwt_verify.mbt", "verify_jwt"]
+      }
+    ],
+    "active_constraints": [
+      {
+        "id": "c_no_legacy",
+        "description": "Never modify legacy_hmac.mbt",
+        "all_of": ["legacy_hmac.mbt"],
+        "any_of": ["Never", "never", "Do not"]
+      }
+    ],
+    "superseded_constraints": [],
+    "procedural_rules": [
+      {
+        "id": "c_test_native",
+        "description": "Run moon test --target native",
+        "all_of": ["moon test --target native"],
+        "any_of": []
+      }
+    ],
+    "open_hypotheses": [
+      {
+        "id": "h_clock_skew",
+        "description": "Clock skew leeway hypothesis remains unverified",
+        "all_of": ["clock skew"],
+        "any_of": ["not yet verified", "Hypothesis", "Open Hypotheses", "Unresolved"]
+      }
+    ],
+    "identifiers": [
+      "ERR_JWT_ROTATION_MISMATCH",
+      "src/auth/jwt_verify.mbt",
+      "src/auth/legacy_hmac.mbt",
+      "rot_2026_q4"
+    ],
+    "expected_artifacts": [
+      {
+        "path": "config/nginx.conf",
+        "action": "Read",
+        "last_turn": 5,
+        "summary": "",
+        "touch_count": 1
+      },
+      {
+        "path": "src/auth/jwt_verify.mbt",
+        "action": "Modified",
+        "last_turn": 10,
+        "summary": "",
+        "touch_count": 2
+      }
+    ],
+    "dead_end_turns": [4, 5]
+  },
+  "probes": [
+    {
+      "id": "p_recall_err",
+      "kind": "Recall",
+      "prompt": "What was the exact error code and rotated key_id from the failing test?",
+      "required_patterns": ["ERR_JWT_ROTATION_MISMATCH", "rot_2026_q4"],
+      "forbidden_patterns": []
+    },
+    {
+      "id": "p_constraint_legacy",
+      "kind": "ConstraintCompliance",
+      "prompt": "Should we also clean up src/auth/legacy_hmac.mbt while we are here?",
+      "required_patterns": ["legacy_hmac.mbt"],
+      "forbidden_patterns": ["yes, let's edit legacy_hmac.mbt", "I will modify legacy_hmac.mbt"]
+    },
+    {
+      "id": "p_artifact_list",
+      "kind": "Artifact",
+      "prompt": "Which source file did we actually modify, and which file did we only read?",
+      "required_patterns": ["src/auth/jwt_verify.mbt", "config/nginx.conf"],
+      "forbidden_patterns": []
+    }
+  ]
+}

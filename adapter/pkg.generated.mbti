@@ -14,6 +14,8 @@ pub fn build_summary_prompt_messages(Array[@model.Turn], Array[@model.Constraint
 
 pub async fn chat_completion(OpenAIConfig, Array[@model.ViewMessage], tools? : @json.Json?, json_mode? : Bool) -> Result[ChatCompletionResult, String]
 
+pub fn import_longmemeval_json(String, limit? : Int32) -> LongMemEvalImportResult raise
+
 pub fn import_pi_session_jsonl(String, default_id? : String) -> PiImportResult
 
 pub fn parse_chat_response_json(@json.Json) -> Result[ChatCompletionResult, String]
@@ -37,6 +39,21 @@ pub(all) struct ChatUsage {
   prompt_tokens : Int32
   completion_tokens : Int32
   total_tokens : Int32
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct LongMemEvalImportResult {
+  trajectories : Array[@model.Trajectory]
+  stats : LongMemEvalImportStats
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct LongMemEvalImportStats {
+  total_records : Int32
+  imported_trajectories : Int32
+  total_turns : Int32
+  abstention_records : Int32
+  knowledge_update_records : Int32
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)

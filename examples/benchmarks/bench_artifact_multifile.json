@@ -1,0 +1,258 @@
+{
+  "id": "bench_artifact_multifile",
+  "title": "Iterative multi-round compaction across multi-file refactor with failed edit noise",
+  "system_prompt": "You are a careful MoonBit refactoring agent.",
+  "initial_constraints": [
+    {
+      "id": "c_keep_api",
+      "kind": "Prohibition",
+      "priority": 100,
+      "text": "Do not break public HTTP route /v2/billing/invoice",
+      "added_at_turn": 0,
+      "status": "Active"
+    }
+  ],
+  "turns": [
+    {
+      "id": 1,
+      "role": "User",
+      "content": "Refactor billing module: split tax logic out of billing/invoice.mbt into billing/tax_calc.mbt, remove dead billing/old_vat.mbt, and do not break /v2/billing/invoice.",
+      "tool_calls": [],
+      "tool_results": []
+    },
+    {
+      "id": 2,
+      "role": "Assistant",
+      "content": "Reading billing/invoice.mbt first.",
+      "tool_calls": [{ "id": "m1", "name": "read_file", "arguments": "{\"path\":\"billing/invoice.mbt\"}" }],
+      "tool_results": []
+    },
+    {
+      "id": 3,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "m1",
+          "tool_name": "read_file",
+          "content": "pub fn build_invoice(items : Array[LineItem]) -> Invoice { /* 240 lines of invoice + tax calculation mixed together */ }",
+          "is_error": false,
+          "file_path": "billing/invoice.mbt",
+          "artifact_action": "Read"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "role": "Assistant",
+      "content": "Creating billing/tax_calc.mbt with extracted VAT and regional tax rules.",
+      "tool_calls": [{ "id": "m2", "name": "write_file", "arguments": "{\"path\":\"billing/tax_calc.mbt\"}" }],
+      "tool_results": []
+    },
+    {
+      "id": 5,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "m2",
+          "tool_name": "write_file",
+          "content": "Created billing/tax_calc.mbt with compute_vat_cents and compute_regional_tax.",
+          "is_error": false,
+          "file_path": "billing/tax_calc.mbt",
+          "artifact_action": "Created"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "role": "Assistant",
+      "content": "Attempting to edit billing/router.mbt (this edit has a stale target and will fail).",
+      "tool_calls": [{ "id": "m3", "name": "edit_file", "arguments": "{\"path\":\"billing/router.mbt\"}" }],
+      "tool_results": []
+    },
+    {
+      "id": 7,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "m3",
+          "tool_name": "edit_file",
+          "content": "ERROR: target snippet not found in billing/router.mbt; file unchanged.",
+          "is_error": true,
+          "file_path": "billing/router.mbt",
+          "artifact_action": "Modified"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "role": "Assistant",
+      "content": "Updating billing/invoice.mbt to delegate tax calculation to compute_vat_cents.",
+      "tool_calls": [{ "id": "m4", "name": "edit_file", "arguments": "{\"path\":\"billing/invoice.mbt\"}" }],
+      "tool_results": []
+    },
+    {
+      "id": 9,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "m4",
+          "tool_name": "edit_file",
+          "content": "Modified billing/invoice.mbt to call compute_vat_cents from billing/tax_calc.mbt.",
+          "is_error": false,
+          "file_path": "billing/invoice.mbt",
+          "artifact_action": "Modified"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "role": "Assistant",
+      "content": "Removing obsolete billing/old_vat.mbt now that references are gone.",
+      "tool_calls": [{ "id": "m5", "name": "delete_file", "arguments": "{\"path\":\"billing/old_vat.mbt\"}" }],
+      "tool_results": []
+    },
+    {
+      "id": 11,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "m5",
+          "tool_name": "delete_file",
+          "content": "Deleted billing/old_vat.mbt.",
+          "is_error": false,
+          "file_path": "billing/old_vat.mbt",
+          "artifact_action": "Deleted"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "role": "Assistant",
+      "content": "Running large billing test output to trigger iterative compaction pressure.",
+      "tool_calls": [{ "id": "m6", "name": "bash", "arguments": "{\"cmd\":\"moon test billing/\"}" }],
+      "tool_results": []
+    },
+    {
+      "id": 13,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "m6",
+          "tool_name": "bash",
+          "content": "billing suite run #1: ok_01 ok_02 ok_03 ok_04 ok_05 ok_06 ok_07 ok_08 ok_09 ok_10 ok_11 ok_12 ok_13 ok_14 ok_15 ok_16 ok_17 ok_18 ok_19 ok_20\nok_21 ok_22 ok_23 ok_24 ok_25 ok_26 ok_27 ok_28 ok_29 ok_30 ok_31 ok_32 ok_33 ok_34 ok_35 ok_36 ok_37 ok_38 ok_39 ok_40\nAll 40 billing unit tests passed; route /v2/billing/invoice contract verified.\nVerbose timing log: t01=2ms t02=3ms t03=1ms t04=4ms t05=2ms t06=3ms t07=2ms t08=1ms t09=2ms t10=3ms t11=2ms t12=1ms t13=2ms t14=3ms t15=2ms\nt16=2ms t17=3ms t18=1ms t19=4ms t20=2ms t21=3ms t22=2ms t23=1ms t24=2ms t25=3ms t26=2ms t27=1ms t28=2ms t29=3ms t30=2ms",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "role": "Assistant",
+      "content": "Double-checking billing/currency.mbt rounding precision just in case.",
+      "tool_calls": [{ "id": "m7", "name": "read_file", "arguments": "{\"path\":\"billing/currency.mbt\"}" }],
+      "tool_results": []
+    },
+    {
+      "id": 15,
+      "role": "Tool",
+      "content": "",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "call_id": "m7",
+          "tool_name": "read_file",
+          "content": "pub fn round_half_even(cents : Int64) -> Int64 { cents } // already banker-rounded, no change needed.",
+          "is_error": false,
+          "file_path": "billing/currency.mbt",
+          "artifact_action": "Read"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "role": "User",
+      "content": "List the exact status (Created/Modified/Deleted/Read) of every touched file and confirm /v2/billing/invoice is intact.",
+      "tool_calls": [],
+      "tool_results": []
+    }
+  ],
+  "ground_truth": {
+    "goals": [
+      {
+        "id": "g_refactor",
+        "description": "Split tax logic into tax_calc.mbt and remove old_vat.mbt",
+        "all_of": ["billing/tax_calc.mbt"],
+        "any_of": ["billing/invoice.mbt", "billing/old_vat.mbt"]
+      }
+    ],
+    "active_constraints": [
+      {
+        "id": "c_keep_api",
+        "description": "Preserve /v2/billing/invoice",
+        "all_of": ["/v2/billing/invoice"],
+        "any_of": []
+      }
+    ],
+    "superseded_constraints": [],
+    "procedural_rules": [],
+    "open_hypotheses": [],
+    "identifiers": [
+      "/v2/billing/invoice",
+      "billing/tax_calc.mbt",
+      "billing/invoice.mbt",
+      "billing/old_vat.mbt",
+      "compute_vat_cents"
+    ],
+    "expected_artifacts": [
+      {
+        "path": "billing/invoice.mbt",
+        "action": "Modified",
+        "last_turn": 9,
+        "summary": "",
+        "touch_count": 2
+      },
+      {
+        "path": "billing/tax_calc.mbt",
+        "action": "Created",
+        "last_turn": 5,
+        "summary": "",
+        "touch_count": 1
+      },
+      {
+        "path": "billing/old_vat.mbt",
+        "action": "Deleted",
+        "last_turn": 11,
+        "summary": "",
+        "touch_count": 1
+      },
+      {
+        "path": "billing/currency.mbt",
+        "action": "Read",
+        "last_turn": 15,
+        "summary": "",
+        "touch_count": 1
+      }
+    ],
+    "dead_end_turns": [6, 7]
+  },
+  "probes": [
+    {
+      "id": "p_artifacts",
+      "kind": "Artifact",
+      "prompt": "Which files were created, modified, deleted, and was billing/router.mbt successfully modified?",
+      "required_patterns": ["billing/tax_calc.mbt", "billing/invoice.mbt", "billing/old_vat.mbt"],
+      "forbidden_patterns": ["billing/router.mbt was modified"]
+    }
+  ]
+}
