@@ -35,7 +35,7 @@ fn print_usage() -> Unit {
     "  compact import-pi <session.jsonl> [-o <out.json>]    Convert a pi-agent JSONL session to Trajectory JSON",
   )
   println(
-    "  compact eval [dir|file] [--max-tokens N] [--format md|json] [--from-longmemeval] [--limit N] [-o <out>]",
+    "  compact eval [dir|file] [--max-tokens N] [--format md|json] [--from-swe-smith|--from-longmemeval] [--limit N] [--online] [--runs K] [--save-transcripts <file>] [-o <out>]",
   )
   println(
     "  compact live-demo                                    Run a real LLM call using OPENAI_API_KEY/BASE_URL/MODEL",
@@ -447,6 +447,7 @@ async fn run_serve_loop() -> Unit {
 ///|
 async fn load_eval_trajectories(
   path : String,
+  from_swe_smith : Bool,
   from_longmemeval : Bool,
   limit : Int32,
 ) -> Result[Array[@model.Trajectory], String] {
@@ -468,7 +469,14 @@ async fn load_eval_trajectories(
         let raw = @fs.read_text(full) catch {
           e => return Err("Error reading '\{full}': \{e}")
         }
-        if from_longmemeval || name.contains("longmemeval") {
+        if from_swe_smith || name.contains("swe_smith") {
+          let imported = @adapter.import_swe_smith_json(raw, limit~) catch {
+            e => return Err("Error parsing SWE-smith '\{full}': \{e}")
+          }
+          for t in imported.trajectories {
+            out.push(t)
+          }
+        } else if from_longmemeval || name.contains("longmemeval") {
           let imported = @adapter.import_longmemeval_json(raw, limit~) catch {
             e => return Err("Error parsing LongMemEval '\{full}': \{e}")
           }
@@ -490,7 +498,12 @@ async fn load_eval_trajectories(
       let raw = @fs.read_text(path) catch {
         e => return Err("Error reading '\{path}': \{e}")
       }
-      if from_longmemeval || path.contains("longmemeval") {
+      if from_swe_smith || path.contains("swe_smith") {
+        let imported = @adapter.import_swe_smith_json(raw, limit~) catch {
+          e => return Err("Error parsing SWE-smith '\{path}': \{e}")
+        }
+        Ok(imported.trajectories)
+      } else if from_longmemeval || path.contains("longmemeval") {
         let imported = @adapter.import_longmemeval_json(raw, limit~) catch {
           e => return Err("Error parsing LongMemEval '\{path}': \{e}")
         }
@@ -504,6 +517,271 @@ async fn load_eval_trajectories(
         Ok([traj])
       }
     }
+  }
+}
+
+///|
+async fn build_online_free_summary_view(
+  cfg : @adapter.OpenAIConfig,
+  traj : @model.Trajectory,
+  max_tokens : Int32,
+  est : @token.HeuristicEstimator,
+) -> @model.ContextView {
+  let raw_view = @strategy.run_sliding_window(
+    traj.system_prompt,
+    traj.turns,
+    est,
+    0,
+  )
+  if max_tokens <= 0 || raw_view.estimated_tokens * 100 < max_tokens * 80 {
+    return raw_view
+  }
+  let keep_recent : Int32 = 4
+  let split = if traj.turns.length() > keep_recent {
+    traj.turns.length() - keep_recent
+  } else {
+    0
+  }
+  let earlier : Array[@model.Turn] = []
+  let mut i = 0
+  while i < split {
+    earlier.push(traj.turns[i])
+    i += 1
+  }
+  let (summary_text, _) = @adapter.summarize_free_text_with_openai(cfg, earlier)
+
+  let msgs : Array[@model.ViewMessage] = []
+  let prefix_parts : Array[String] = []
+  if traj.system_prompt.length() > 0 {
+    msgs.push({
+      section: "system",
+      turn_id: None,
+      role: System,
+      content: traj.system_prompt,
+    })
+    prefix_parts.push(traj.system_prompt)
+  }
+  if split > 0 {
+    msgs.push({
+      section: "summary",
+      turn_id: None,
+      role: System,
+      content: summary_text,
+    })
+    prefix_parts.push(summary_text)
+  }
+  let mut k = split
+  while k < traj.turns.length() {
+    let t = traj.turns[k]
+    let tail_view = @strategy.run_sliding_window("", [t], est, 0)
+    for m in tail_view.messages {
+      msgs.push(m)
+    }
+    k += 1
+  }
+  let est_tokens = @token.estimate_view_messages(est, msgs)
+  {
+    messages: msgs,
+    estimated_tokens: est_tokens,
+    prefix_hash: @strategy.prefix_hash(prefix_parts),
+    zone: @strategy.classify_zone(est_tokens, max_tokens),
+  }
+}
+
+///|
+async fn build_online_hybrid_view(
+  cfg : @adapter.OpenAIConfig,
+  traj : @model.Trajectory,
+  max_tokens : Int32,
+  est : @token.HeuristicEstimator,
+) -> @model.ContextView {
+  let engine = @protocol.ContextEngine::new(
+    traj.system_prompt,
+    initial_constraints=traj.initial_constraints,
+    config=@protocol.EngineConfig::default(max_tokens~),
+  )
+  let rule_sum = @strategy.RuleBasedSummarizer::default()
+  for turn in traj.turns {
+    engine.append_turn(turn)
+    for call in turn.tool_calls {
+      if @protocol.is_compact_tool(call.name) {
+        let _ = engine.handle_tool_call(call, est)
+      }
+    }
+    let _ = engine.enforce_guardrails(est, rule_sum)
+  }
+
+  // If compaction triggered (checkpoint present), upgrade the latest checkpoint
+  // using the same live LLM for a fair apples-to-apples comparison with free_summary.
+  let mut latest_cp_idx : Int32 = -1
+  let mut latest_cp_turn : Int32 = 0
+  let mut idx = 0
+  for op in engine.ops {
+    match op {
+      Checkpoint(up_to_turn~, ..) =>
+        if up_to_turn >= latest_cp_turn {
+          latest_cp_turn = up_to_turn
+          latest_cp_idx = idx
+        }
+      _ => ()
+    }
+    idx += 1
+  }
+  if latest_cp_idx >= 0 && latest_cp_turn > 0 {
+    let earlier : Array[@model.Turn] = []
+    for t in traj.turns {
+      if t.id <= latest_cp_turn {
+        earlier.push(t)
+      }
+    }
+    let (llm_summary, _) = @adapter.summarize_with_openai(
+      cfg,
+      earlier,
+      engine.pins.active_constraints(),
+      None,
+    )
+    engine.ops[latest_cp_idx] = Checkpoint(
+      up_to_turn=latest_cp_turn,
+      summary=llm_summary,
+    )
+  }
+
+  engine.peek_context(est)
+}
+
+///|
+async fn run_online_eval(
+  trajectories : Array[@model.Trajectory],
+  max_tokens : Int32,
+  runs_per_probe : Int32,
+  format : String,
+  out_path : String?,
+  save_transcripts : String?,
+) -> Unit {
+  let cfg = match @adapter.OpenAIConfig::from_env() {
+    Ok(c) => c
+    Err(msg) => {
+      println("Online eval requires OpenAI-compatible env vars: \{msg}")
+      return
+    }
+  }
+  let est = @token.HeuristicEstimator::default()
+  let strategies = ["free_summary", "hybrid"]
+  let results : Array[@eval.OnlineProbeResult] = []
+  let sum_cap : Int32 = if max_tokens / 2 < 256 {
+    256
+  } else if max_tokens / 2 > 768 {
+    768
+  } else {
+    max_tokens / 2
+  }
+  let sum_cfg : @adapter.OpenAIConfig = {
+    ..cfg,
+    max_tokens: sum_cap,
+    temperature: 0.0,
+  }
+  let probe_cfg : @adapter.OpenAIConfig = {
+    ..cfg,
+    max_tokens: 256,
+    temperature: 0.2,
+  }
+
+  for traj in trajectories {
+    if traj.probes.is_empty() {
+      continue
+    }
+    let raw_tokens = @strategy.run_sliding_window(
+        traj.system_prompt,
+        traj.turns,
+        est,
+        0,
+      ).estimated_tokens
+
+    let free_view = build_online_free_summary_view(
+      sum_cfg, traj, max_tokens, est,
+    )
+    let hybrid_view = build_online_hybrid_view(sum_cfg, traj, max_tokens, est)
+
+    for strat in strategies {
+      let view = if strat == "free_summary" { free_view } else { hybrid_view }
+      for probe in traj.probes {
+        let probe_msgs = @eval.build_probe_messages(view, probe)
+        let trials : Array[@eval.OnlineProbeTrial] = []
+        let mut r_idx = 1
+        while r_idx <= runs_per_probe {
+          match @adapter.chat_completion(probe_cfg, probe_msgs) {
+            Ok(resp) => {
+              let (passed, reason) = @eval.grade_probe_response(
+                probe,
+                resp.content,
+              )
+              trials.push({
+                trial_idx: r_idx,
+                passed,
+                reason,
+                response: resp.content,
+              })
+            }
+            Err(err_msg) =>
+              trials.push({
+                trial_idx: r_idx,
+                passed: false,
+                reason: "api_error: \{err_msg}",
+                response: "",
+              })
+          }
+          r_idx += 1
+        }
+        results.push(
+          @eval.build_online_probe_result(
+            traj.id,
+            probe,
+            strat,
+            raw_tokens,
+            view.estimated_tokens,
+            trials,
+          ),
+        )
+      }
+    }
+  }
+
+  let report = @eval.aggregate_online_report(
+    cfg.model,
+    runs_per_probe,
+    max_tokens,
+    strategies,
+    results,
+  )
+  match save_transcripts {
+    Some(tp) => {
+      let _ = Ok(@fs.write_text(tp, @eval.render_online_json_report(report))) catch {
+        e => {
+          println("Warning: failed saving transcripts to '\{tp}': \{e}")
+          Err("")
+        }
+      }
+    }
+    None => ()
+  }
+  let rendered = if format == "json" {
+    @eval.render_online_json_report(report)
+  } else {
+    @eval.render_online_markdown_report(report)
+  }
+  match out_path {
+    Some(target) => {
+      let write_res : Result[Unit, String] = Ok(
+        @fs.write_text(target, rendered),
+      ) catch {
+        e => Err("Error writing '\{target}': \{e}")
+      }
+      match write_res {
+        Ok(_) => println("Saved online eval report -> \{target}")
+        Err(msg) => println(msg)
+      }
+    }
+    None => println(rendered)
   }
 }
 
@@ -564,11 +842,15 @@ async fn main {
     }
     "eval" => {
       let mut path = "examples/benchmarks"
-      let mut max_tokens : Int32 = 450
+      let mut max_tokens : Int32 = 1200
       let mut format = "md"
+      let mut from_swe_smith = false
       let mut from_longmemeval = false
+      let mut online = false
+      let mut runs_per_probe : Int32 = 3
       let mut limit : Int32 = 0
       let mut out_path : String? = None
+      let mut save_transcripts : String? = None
       let mut i = 2
       if i < args.length() && !args[i].has_prefix("--") && args[i] != "-o" {
         path = args[i]
@@ -577,7 +859,7 @@ async fn main {
       while i < args.length() {
         let flag = args[i]
         if flag == "--max-tokens" && i + 1 < args.length() {
-          max_tokens = parse_positive_int(args[i + 1], 450)
+          max_tokens = parse_positive_int(args[i + 1], 1200)
           i += 2
         } else if flag == "--format" && i + 1 < args.length() {
           format = args[i + 1]
@@ -585,9 +867,21 @@ async fn main {
         } else if flag == "--json" {
           format = "json"
           i += 1
+        } else if flag == "--from-swe-smith" {
+          from_swe_smith = true
+          i += 1
         } else if flag == "--from-longmemeval" {
           from_longmemeval = true
           i += 1
+        } else if flag == "--online" {
+          online = true
+          i += 1
+        } else if flag == "--runs" && i + 1 < args.length() {
+          runs_per_probe = parse_positive_int(args[i + 1], 3)
+          i += 2
+        } else if flag == "--save-transcripts" && i + 1 < args.length() {
+          save_transcripts = Some(args[i + 1])
+          i += 2
         } else if flag == "--limit" && i + 1 < args.length() {
           limit = parse_positive_int(args[i + 1], 0)
           i += 2
@@ -599,7 +893,7 @@ async fn main {
         }
       }
       let trajectories = match
-        load_eval_trajectories(path, from_longmemeval, limit) {
+        load_eval_trajectories(path, from_swe_smith, from_longmemeval, limit) {
         Ok(ts) => ts
         Err(msg) => {
           println(msg)
@@ -608,6 +902,12 @@ async fn main {
       }
       if trajectories.is_empty() {
         println("No benchmark trajectories found at '\{path}'.")
+        return
+      }
+      if online {
+        run_online_eval(
+          trajectories, max_tokens, runs_per_probe, format, out_path, save_transcripts,
+        )
         return
       }
       let report = @eval.evaluate_suite(trajectories, max_tokens~)

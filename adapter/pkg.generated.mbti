@@ -18,9 +18,13 @@ pub fn import_longmemeval_json(String, limit? : Int32) -> LongMemEvalImportResul
 
 pub fn import_pi_session_jsonl(String, default_id? : String) -> PiImportResult
 
+pub fn import_swe_smith_json(String, limit? : Int32) -> SweSmithImportResult raise
+
 pub fn parse_chat_response_json(@json.Json) -> Result[ChatCompletionResult, String]
 
 pub fn parse_structured_summary_or_fallback(String, Array[@model.Turn], Array[@model.Constraint], @model.StructuredSummary?) -> (@model.StructuredSummary, Bool)
+
+pub async fn summarize_free_text_with_openai(OpenAIConfig, Array[@model.Turn]) -> (String, Bool)
 
 pub async fn summarize_with_openai(OpenAIConfig, Array[@model.Turn], Array[@model.Constraint], @model.StructuredSummary?) -> (@model.StructuredSummary, Bool)
 
@@ -79,6 +83,20 @@ pub(all) struct PiImportStats {
   imported_turns : Int32
   skipped_entries : Int32
   compaction_entries_seen : Int32
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct SweSmithImportResult {
+  trajectories : Array[@model.Trajectory]
+  stats : SweSmithImportStats
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct SweSmithImportStats {
+  total_records : Int32
+  imported_trajectories : Int32
+  total_turns : Int32
+  total_tool_calls : Int32
 }
 
 // Type aliases

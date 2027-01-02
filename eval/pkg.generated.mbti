@@ -8,15 +8,27 @@ import {
 }
 
 // Values
+pub fn aggregate_online_report(String, Int32, Int32, Array[String], Array[OnlineProbeResult]) -> OnlineEvalReport
+
 pub fn all_strategies() -> Array[EvalStrategy]
+
+pub fn build_online_probe_result(String, @model.ProbeCase, String, Int32, Int32, Array[OnlineProbeTrial]) -> OnlineProbeResult
+
+pub fn build_probe_messages(@model.ContextView, @model.ProbeCase) -> Array[@model.ViewMessage]
 
 pub fn evaluate_suite(Array[@model.Trajectory], strategies? : Array[EvalStrategy], max_tokens? : Int32) -> EvalReport
 
 pub fn evaluate_trajectory(@model.Trajectory, EvalStrategy, max_tokens? : Int32) -> CaseEvalResult
 
+pub fn grade_probe_response(@model.ProbeCase, String) -> (Bool, String)
+
 pub fn render_json_report(EvalReport) -> String
 
 pub fn render_markdown_report(EvalReport) -> String
+
+pub fn render_online_json_report(OnlineEvalReport) -> String
+
+pub fn render_online_markdown_report(OnlineEvalReport) -> String
 
 pub fn score_context_view(@model.Trajectory, @model.ContextView) -> ScoreBreakdown
 
@@ -62,6 +74,51 @@ pub(all) enum EvalStrategy {
   Hybrid
 }
 pub fn EvalStrategy::name(Self) -> String
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OnlineEvalReport {
+  model : String
+  runs_per_probe : Int32
+  max_tokens : Int32
+  summaries : Array[OnlineStrategySummary]
+  results : Array[OnlineProbeResult]
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OnlineProbeResult {
+  trajectory_id : String
+  probe_id : String
+  probe_kind : String
+  strategy : String
+  prompt : String
+  raw_tokens : Int32
+  context_tokens : Int32
+  pass_at_1 : Bool
+  pass_all_k : Bool
+  trials_passed : Int32
+  trials_total : Int32
+  trials : Array[OnlineProbeTrial]
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OnlineProbeTrial {
+  trial_idx : Int32
+  passed : Bool
+  reason : String
+  response : String
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OnlineStrategySummary {
+  strategy : String
+  probe_count : Int32
+  pass_at_1_pct : Int32
+  pass_all_k_pct : Int32
+  trial_pass_pct : Int32
+  avg_raw_tokens : Int32
+  avg_context_tokens : Int32
+  avg_savings_pct : Int32
+}
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct ScoreBreakdown {

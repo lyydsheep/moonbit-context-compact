@@ -464,7 +464,13 @@ pub async fn summarize_with_openai(
   let prompt_msgs = build_summary_prompt_messages(
     turns, active_constraints, previous,
   )
-  match chat_completion(config, prompt_msgs, json_mode=true) {
+  let first_try = chat_completion(config, prompt_msgs, json_mode=true)
+  let final_try = match first_try {
+    Ok(res) => Ok(res)
+    // Some Claude/Anthropic-backed OpenAI proxies reject response_format=json_object.
+    Err(_) => chat_completion(config, prompt_msgs, json_mode=false)
+  }
+  match final_try {
     Ok(res) =>
       parse_structured_summary_or_fallback(
         res.content,
@@ -479,5 +485,50 @@ pub async fn summarize_with_openai(
         ),
         false,
       )
+  }
+}
+
+///|
+/// Generates a conventional free-text narrative summary using the same LLM,
+/// used as a fair real-LLM baseline (`free_summary`) in online Layer 2 evaluation.
+pub async fn summarize_free_text_with_openai(
+  config : OpenAIConfig,
+  turns : Array[@model.Turn],
+) -> (String, Bool) {
+  let sys = "Summarize the earlier coding conversation concisely in 1-2 short paragraphs so another engineer can continue the task."
+  let body = StringBuilder()
+  body.write_string("Earlier conversation:\n")
+  for t in turns {
+    body.write_string("[t\{t.id}] ")
+    if t.content.length() > 0 {
+      body.write_string(
+        @strategy.make_offload_preview(t.content, preview_chars=360),
+      )
+    }
+    for res in t.tool_results {
+      let st = if res.is_error { "ERROR" } else { "OK" }
+      body.write_string(
+        " [tool \{res.tool_name} \{st}: \{@strategy.make_offload_preview(res.content, preview_chars=180)}]",
+      )
+    }
+    body.write_string("\n")
+  }
+  let msgs : Array[@model.ViewMessage] = [
+    { section: "system", turn_id: None, role: System, content: sys, },
+    {
+      section: "history",
+      turn_id: None,
+      role: User,
+      content: body.to_string(),
+    },
+  ]
+  match chat_completion(config, msgs, json_mode=false) {
+    Ok(res) =>
+      if res.content.trim().length() > 0 {
+        ("[Free-Text Summary]\n" + res.content.trim().to_owned(), true)
+      } else {
+        ("[Free-Text Summary] Earlier conversation compressed.", false)
+      }
+    Err(_) => ("[Free-Text Summary] Earlier conversation compressed.", false)
   }
 }
