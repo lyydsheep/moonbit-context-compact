@@ -1,4 +1,27 @@
 ///|
+fn infer_action_from_tool_call(
+  tool_name : String,
+  arguments : String,
+) -> @model.ArtifactAction? {
+  if tool_name == "str_replace_editor" || tool_name == "editor" {
+    let parsed = Some(@json.parse(arguments)) catch { _ => None }
+    match parsed {
+      Some(Object(map)) =>
+        match map.get("command") {
+          Some(String("view")) => return Some(Read)
+          Some(String("create")) => return Some(Created)
+          Some(String("str_replace"))
+          | Some(String("insert"))
+          | Some(String("undo_edit")) => return Some(Modified)
+          _ => ()
+        }
+      _ => ()
+    }
+  }
+  infer_action_from_tool_name(tool_name)
+}
+
+///|
 fn infer_action_from_tool_name(name : String) -> @model.ArtifactAction? {
   match name {
     "read_file" | "view_file" | "open_file" | "cat" | "read" | "inspect_file" =>
@@ -52,7 +75,11 @@ pub fn extract_artifact_ledger(
     for res in turn.tool_results {
       let action_opt = match res.artifact_action {
         Some(a) => Some(a)
-        None => infer_action_from_tool_name(res.tool_name)
+        None =>
+          match call_map.get(res.call_id) {
+            Some(call) => infer_action_from_tool_call(call.name, call.arguments)
+            None => infer_action_from_tool_name(res.tool_name)
+          }
       }
       let path_opt = match res.file_path {
         Some(p) => if p.length() > 0 { Some(p) } else { None }
